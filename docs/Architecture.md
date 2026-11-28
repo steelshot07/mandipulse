@@ -46,7 +46,7 @@ Jobs call Python entry points directly; they don't go through the API. `ingest_d
 | ORM / migrations | SQLAlchemy 2.0 + Alembic | Standard, versioned schema |
 | Data | pandas, numpy | Cleaning, features |
 | Rainfall | numpy, scipy (netCDF) | IMD gridded data → ~55 km box around each mandi |
-| Models | statsforecast (baselines), LightGBM (main, quantile) | Fast, strong on tabular lags, gives P10/P50/P90 |
+| Models | statsforecast 2.x (ETS baseline), LightGBM 4.x (main, quantile) | Fast on CPU, strong on tabular lags, gives P10/P50/P90 |
 | Explainability | SHAP (TreeExplainer) | "Why" panel |
 | Scheduling | GitHub Actions cron | Free, logs visible |
 | Bot | python-telegram-bot | Simple alerts |
@@ -73,9 +73,10 @@ rainfall_normals   (market_id, month_day, normal_mm)  -- 1991-2020 normal; month
 ingestion_runs     (id, job, started_at, finished_at, status, rows_fetched,
                     rows_inserted, rows_quarantined, error)
 quarantine_rows    (id, ingestion_run_id NULL, source, payload JSONB, reason, created_at)
-features_weekly    (market_id, commodity_id, week_start, feature columns…)
-model_runs         (id, trained_at, model_type, params JSONB, train_end_week,
-                    backtest_metrics JSONB)
+model_runs         (id, trained_at, kind, model_type, params JSONB, train_end_week,
+                    backtest_metrics JSONB, duration_seconds)
+backtest_forecasts (id, model_run_id, market_id, commodity_id, origin_week, target_week,
+                    horizon, p10 NULL, p50, p90 NULL, actual)
 forecasts          (id, model_run_id, market_id, commodity_id, made_on_week,
                     target_week, horizon, p10, p50, p90, signal, drivers JSONB)
 forecast_accuracy  (forecast_id, actual_price, abs_pct_error, evaluated_at)
@@ -187,12 +188,14 @@ mandipulse/
 
 - **Target:** weekly modal price (₹/quintal) per market × commodity.
 - **Validation:** walk-forward (expanding window), never random split. Backtest over the last 52 weeks.
-- **Baselines:** naive (last week), seasonal naive (same week last year), ETS from statsforecast.
+- **Baselines:** naive (last week), seasonal naive (same week last year), ETS from statsforecast (AutoETS on log price, refitted at every origin; non-seasonal in practice because ETS doesn't fit seasons > 24 periods).
 - **Main model:** one global LightGBM per commodity across markets, quantile objective at 0.1 / 0.5 / 0.9, one model per horizon (direct strategy).
 - **Features:** price lags (1–8, 52 weeks), rolling mean/std, arrivals lags (not in the data.gov.in source; skipped unless another source is added), rainfall deviation lags (2–8 weeks), week-of-year, festival flags (Diwali, etc.), market ID as category.
 - **Leakage guard:** every feature for target week *t + h* must use only data available at the end of week *t*.
 - **Signal:** Rising if P50 > current × 1.10, Falling if < current × 0.90, else Stable.
-- **Metrics:** MAPE, MASE (vs seasonal naive), P10–P90 coverage.
+- **Target:** y = log(price at t+h ÷ price at t); predictions × price at t give ₹/quintal. One model per commodity × horizon × quantile, with market as a categorical feature.
+- **Metrics:** MAPE; MASE = MAE ÷ seasonal-naive MAE on the same backtest points; "vs naive" = MAE ÷ naive MAE (the tougher baseline); P10–P90 coverage. Results: `docs/Backtest.md`, interpretation in `docs/Findings.md` #6.
+- **Storage:** `model_runs` (one row per model per run, metrics JSON) and `backtest_forecasts` (every backtest point + actual). Features are built in memory each run (no `features_weekly` table).
 
 ## 6a. Price data source (data.gov.in)
 

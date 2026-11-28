@@ -31,7 +31,15 @@ Running log of decisions, gotchas and project state. Update at the end of every 
     `rainfall.yml` (Mon 06:00 IST) hasn't run on GitHub yet.
   - API: `/meta/commodities`, `/meta/markets`, `/prices`, `/analytics/{volatility,seasonality,rainfall-impact}`.
   - Findings in `docs/Findings.md`.
-- **Next:** Phase 4 — baselines, LightGBM, backtest. Phase 2's 3-day check is still pending
+- **Phase 4 (baselines + model + backtest) — done 2026-11-28.**
+  - `pipeline/{data,features,baselines,train,metrics,backtest}.py`. Leakage test scrambles
+    the future; checked that it catches a planted leak.
+  - Backtest run saved as model_runs 1–4 (lightgbm, ets, seasonal_naive, naive), 13,320 points.
+  - Result: LightGBM beats naive only for onion (4-week MAE -18%). Tomato and potato tie or
+    lose slightly. LightGBM bands are under-covered (52–70% vs 80%); ETS is calibrated.
+    See Findings #6.
+- **Next:** Phase 5. Calibrate LightGBM bands first (conformal, on pre-backtest weeks), and
+  decide the model per commodity. Phase 2's 3-day check is still pending
   (27–29 Nov).
 
 ## Decisions
@@ -56,6 +64,11 @@ Running log of decisions, gotchas and project state. Update at the end of every 
   gap is 1.3%. Prices are part of the unique key; `v_prices_weekly` must take the median.
   Identical reports (old/new name overlap) are stored once.
 - **Backfill start: 2019-01-01.**
+- **Packages approved 2026-11-28:** lightgbm, statsforecast (2.x no longer needs numba).
+- **Model target is log(price_{t+h} / price_t)**, so one model covers markets at different
+  price levels. LightGBM uses `num_threads=1` and parallelism comes from a process pool.
+- **Don't tune on the backtest window.** Any tuning or calibration uses earlier weeks, so the
+  reported backtest stays honest.
 - **Daily job re-reads 10 days, not 1.** Mandis report late. Re-reading costs one API page
   per query and is idempotent.
 - **The cron never runs migrations.** Run `alembic upgrade head` by hand before merging

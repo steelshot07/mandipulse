@@ -1,6 +1,6 @@
 # Key findings
 
-From `notebooks/eda.py` over 1 Jan 2019 – 26 Nov 2026: 44,430 daily price reports → 6,923
+Findings 1–5 come from `notebooks/eda.py` over 1 Jan 2019 – 26 Nov 2026: 44,430 daily price reports → 6,923
 market-weeks across 17 series, plus IMD gridded rainfall around each mandi. Weekly price =
 median of the week's non-outlier daily modal prices (₹/quintal). Seasonal statistics use the
 complete years 2019–2025. Refresh these numbers manually each release (PRD §5).
@@ -85,3 +85,38 @@ no effect is expected there.
   low, which inflates Mandsaur's apparent volatility (27.7% average weekly change, against
   about 11% for other onion markets). Treat Mandsaur's volatility numbers with caution; a
   stricter, market-specific floor is a candidate fix.
+
+## 6. Backtest: LightGBM beats "same as last week" only for onion, and its bands are too narrow
+
+Walk-forward backtest over the 52 weeks to 16 Nov 2026 (full table in `docs/Backtest.md`).
+All four models are scored on the same 834 points per horizon.
+
+- **PRD test passed, but it's a weak test.** MASE (vs seasonal naive) at 1 week is 0.14 for
+  onion, 0.39 for tomato and 0.07 for potato, all well below 1. But "same week last year" was
+  a poor guide this year: potato crashed to ~₹500/quintal at Agra (vs ~₹1,100 a year earlier)
+  and onion tripled from Sep 2026. So seasonal naive scored 43–85% MAPE.
+- **Naive ("same as last week") is the real benchmark.** LightGBM's MAE vs naive:
+  | | 1 wk | 2 wks | 3 wks | 4 wks |
+  |---|---|---|---|---|
+  | Onion | **0.93** | 0.99 | **0.90** | **0.82** |
+  | Tomato | 1.02 | 1.05 | 1.01 | 1.07 |
+  | Potato | 0.98 | 1.02 | 1.04 | 1.03 |
+
+  LightGBM adds real value for onion, cutting 4-week error by 18% (MAPE 19.2% vs 23.2%).
+  That fits Findings 1 and 4: onion has strong seasonality and a rainfall signal. For tomato
+  and potato it ties naive at best; week-to-week moves there look close to a random walk.
+- **ETS reduces to naive.** It ties naive everywhere (0.99–1.02). With weekly data, AutoETS
+  can't fit a 52-week season and picks level/trend models, but its 80% bands are well
+  calibrated (82–90% coverage).
+- **LightGBM's P10–P90 bands are too narrow:** 52–70% of actuals fall inside, against the 80%
+  target. Quantile trees trained on calm periods under-predict tail risk. This needs fixing
+  before forecasts are published (Phase 5).
+- **Cost:** the full backtest took 9.2 minutes on a 6-core laptop: LightGBM 1.7 min for 1,872
+  fits, ETS 7.5 min.
+
+What this means for Phase 5:
+1. Calibrate LightGBM's bands (e.g. conformal widening fitted on weeks *before* the backtest
+   window, so the backtest stays honest).
+2. Consider publishing LightGBM for onion only, with ETS (calibrated bands, naive-level
+   accuracy) for tomato and potato. The Accuracy page should show naive alongside seasonal
+   naive.

@@ -140,3 +140,46 @@ class RainfallNormal(Base):
     market_id: Mapped[int] = mapped_column(ForeignKey("markets.id"), primary_key=True)
     month_day: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     normal_mm: Mapped[Decimal] = mapped_column(Numeric(7, 2))
+
+
+class ModelRun(Base):
+    """One model trained/backtested once; metrics are JSON: commodity -> horizon -> scores."""
+
+    __tablename__ = "model_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trained_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    kind: Mapped[str] = mapped_column(String(16))  # backtest | production
+    model_type: Mapped[str] = mapped_column(String(32))
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
+    train_end_week: Mapped[date] = mapped_column(Date)
+    backtest_metrics: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    duration_seconds: Mapped[float | None]
+
+
+class BacktestForecast(Base):
+    """One walk-forward prediction and the actual price it is scored against."""
+
+    __tablename__ = "backtest_forecasts"
+    __table_args__ = (
+        UniqueConstraint(
+            "model_run_id",
+            "market_id",
+            "commodity_id",
+            "origin_week",
+            "horizon",
+            name="uq_backtest_point",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    model_run_id: Mapped[int] = mapped_column(ForeignKey("model_runs.id"), index=True)
+    market_id: Mapped[int] = mapped_column(ForeignKey("markets.id"))
+    commodity_id: Mapped[int] = mapped_column(ForeignKey("commodities.id"))
+    origin_week: Mapped[date] = mapped_column(Date)
+    target_week: Mapped[date] = mapped_column(Date)
+    horizon: Mapped[int] = mapped_column(SmallInteger)
+    p10: Mapped[Decimal | None] = mapped_column(PRICE)
+    p50: Mapped[Decimal] = mapped_column(PRICE)
+    p90: Mapped[Decimal | None] = mapped_column(PRICE)
+    actual: Mapped[Decimal] = mapped_column(PRICE)

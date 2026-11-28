@@ -1,0 +1,287 @@
+"""Walk-forward backtest over the last N complete weeks (expanding window, Rules.md §4).
+
+For every horizon h and every target week T in the test window, models are trained only on
+rows whose target week is <= the origin t = T - h, i.e. data that existed at t. LightGBM is
+refitted at every origin; ETS is refitted at every cutoff. All models are scored on exactly
+the same (series, week, horizon) points, the ones every model could forecast.
+
+Usage (from backend/):  python -m pipeline.backtest [--weeks 52] [--workers N] [--no-write]
+                                                    [--report ../docs/Backtest.md]
+"""
+
+import argparse
+import os
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from sqlalchemy import Engine, insert, select
+
+from app.core.config import get_settings
+from app.core.logging import configure_logging, get_logger
+from app.core.time import today_ist
+from app.db.models import BacktestForecast, Commodity, Market, ModelRun
+from app.db.session import get_engine
+from pipeline import baselines, metrics
+from pipeline.data import last_complete_week, load_panel, load_rain
+from pipeline.features import add_target, build_features
+from pipeline.train import HORIZONS, NUM_ROUNDS, PARAMS, fit_quantiles, predict_quantiles
+
+logger = get_logger(__name__)
+
+MODELS = ("lightgbm", "ets", "seasonal_naive", "naive")
+MIN_TRAIN_ROWS = 200
+CHUNK = 13  # origins per worker task
+
+# --- worker side (process pool) ---
+_W_FEATURES: pd.DataFrame | None = None
+_W_PANEL: pd.DataFrame | None = None
+_W_CACHE: dict[tuple[str, int], pd.DataFrame] = {}
+
+
+def _init_worker(features: pd.DataFrame, panel: pd.DataFrame) -> None:
+    global _W_FEATURES, _W_PANEL
+    _W_FEATURES, _W_PANEL = features, panel
+    configure_logging("WARNING")
+
+
+def _with_target(commodity: str, horizon: int) -> pd.DataFrame:
+    key = (commodity, horizon)
+    if key not in _W_CACHE:
+        assert _W_FEATURES is not None and _W_PANEL is not None
+        feats = _W_FEATURES[_W_FEATURES.commodity == commodity]
+        _W_CACHE[key] = add_target(feats, _W_PANEL, horizon)
+    return _W_CACHE[key]
+
+
+def _lightgbm_task(commodity: str, horizon: int, origins: list[pd.Timestamp]) -> pd.DataFrame:
+    data = _with_target(commodity, horizon)
+    out = []
+    for origin in origins:
+        train = data[(data.target_week <= origin) & data.y.notna()]
+        test = data[(data.week_start == origin) & data.y.notna() & data.log_price.notna()]
+        if len(train) < MIN_TRAIN_ROWS or test.empty:
+            continue
+        preds = predict_quantiles(fit_quantiles(train), test)
+        out.append(
+            test[["commodity", "market", "week_start", "target_week", "target_actual"]]
+            .assign(horizon=horizon)
+            .join(preds)
+        )
+    return pd.concat(out) if out else pd.DataFrame()
+
+
+# --- orchestration ---
+
+
+def run_backtest(
+    engine: Engine, *, today: date, weeks: int = 52, workers: int | None = None
+) -> tuple[pd.DataFrame, dict[str, Any], date, float]:
+    """Return (scored points, metrics, last test week, seconds)."""
+    started = time.monotonic()
+    panel, rain = load_panel(engine), load_rain(engine)
+    features = build_features(panel, rain)
+    last_week = pd.Timestamp(last_complete_week(today))
+    targets = [last_week - pd.Timedelta(weeks=i) for i in range(weeks - 1, -1, -1)]
+    commodities = sorted(panel.commodity.unique())
+
+    # LightGBM: refit at every origin, many fits in parallel.
+    tasks = []
+    for commodity in commodities:
+        for h in HORIZONS:
+            origins = [t - pd.Timedelta(weeks=h) for t in targets]
+            for i in range(0, len(origins), CHUNK):
+                tasks.append((commodity, h, origins[i : i + CHUNK]))
+    workers = workers or os.cpu_count() or 1
+    logger.info("LightGBM: %d origin-fits x 3 quantiles on %d workers", len(tasks) * CHUNK, workers)
+    with ProcessPoolExecutor(workers, initializer=_init_worker, initargs=(features, panel)) as pool:
+        futures = [pool.submit(_lightgbm_task, *t) for t in tasks]
+        lgb_points = pd.concat([f.result() for f in futures], ignore_index=True)
+    lgb_points["model"] = "lightgbm"
+    logger.info("LightGBM done in %.0fs", time.monotonic() - started)
+
+    # Baselines on the same origins.
+    base_rows = []
+    for h in HORIZONS:
+        data = add_target(features, panel, h)
+        origin_set = {t - pd.Timedelta(weeks=h) for t in targets}
+        data = data[data.week_start.isin(origin_set) & data.y.notna() & data.log_price.notna()]
+        keep = data[["commodity", "market", "week_start", "target_week", "target_actual"]]
+        snaive = baselines.seasonal_naive(data, panel, h)
+        for name, p50 in (("naive", baselines.naive(data)), ("seasonal_naive", snaive)):
+            base_rows.append(keep.assign(horizon=h, model=name, p50=p50.to_numpy()))
+    t_ets = time.monotonic()
+    cutoffs = sorted({t - pd.Timedelta(weeks=h) for t in targets for h in HORIZONS})
+    ets = baselines.ets_backtest(panel, cutoffs, max(HORIZONS), n_jobs=workers)
+    ets_points = (
+        pd.concat(base_rows)
+        .query("model == 'naive'")
+        .drop(columns=["model", "p50"])
+        .merge(ets, on=["commodity", "market", "week_start", "horizon"], how="inner")
+        .assign(model="ets")
+    )
+    logger.info("ETS done in %.0fs", time.monotonic() - t_ets)
+
+    points = pd.concat([lgb_points, *base_rows, ets_points], ignore_index=True)
+    points = points.rename(columns={"target_actual": "actual"})
+    points = _common_points(points)
+    elapsed = time.monotonic() - started
+    return points, score(points), last_week.date(), elapsed
+
+
+def _common_points(points: pd.DataFrame) -> pd.DataFrame:
+    """Keep only points that every model forecast (and that have a seasonal-naive value)."""
+    key = ["commodity", "market", "week_start", "horizon"]
+    ok = points.dropna(subset=["p50"]).groupby(key).model.nunique()
+    full = ok[ok == len(MODELS)].index
+    pts = points.set_index(key).loc[lambda d: d.index.isin(full)].reset_index()
+    snaive = pts[pts.model == "seasonal_naive"][[*key, "p50"]].rename(columns={"p50": "snaive"})
+    naive = pts[pts.model == "naive"][[*key, "p50"]].rename(columns={"p50": "naive_p50"})
+    return pts.merge(snaive, on=key).merge(naive, on=key)
+
+
+def score(points: pd.DataFrame) -> dict[str, Any]:
+    """metrics[model][commodity | 'all'][horizon] = {mape, mase, rel_mae_naive, coverage, n}."""
+    out: dict[str, Any] = {}
+    for model, grp in points.groupby("model"):
+        out[str(model)] = {}
+        for commodity, cgrp in [*grp.groupby("commodity"), ("all", grp)]:
+            out[str(model)][str(commodity)] = {}
+            for h, hgrp in cgrp.groupby("horizon"):
+                a, p50, sn, nv = (
+                    hgrp[c].to_numpy(float) for c in ("actual", "p50", "snaive", "naive_p50")
+                )
+                has_band = hgrp.p10.notna().all() if "p10" in hgrp else False
+                out[str(model)][str(commodity)][str(h)] = {
+                    "mape": round(metrics.mape(a, p50), 4),
+                    "mase": round(metrics.mase(a, p50, sn), 4),
+                    "rel_mae_naive": round(metrics.mase(a, p50, nv), 4),
+                    "coverage": (
+                        round(
+                            metrics.coverage(a, hgrp.p10.to_numpy(float), hgrp.p90.to_numpy(float)),
+                            4,
+                        )
+                        if has_band
+                        else None
+                    ),
+                    "n": int(len(hgrp)),
+                }
+    return out
+
+
+def write_results(
+    engine: Engine, points: pd.DataFrame, scores: dict[str, Any], last_week: date, seconds: float
+) -> dict[str, int]:
+    """One model_runs row per model + all its backtest points. Never updates old rows."""
+    run_ids: dict[str, int] = {}
+    with engine.begin() as conn:
+        markets = dict(conn.execute(select(Market.slug, Market.id)).all())
+        commodities = dict(conn.execute(select(Commodity.slug, Commodity.id)).all())
+        for model in MODELS:
+            params: dict[str, Any] = (
+                {**PARAMS, "num_boost_round": NUM_ROUNDS, "target": "log(price_t+h / price_t)"}
+                if model == "lightgbm"
+                else {"season_length": 52, "level": 80} if model == "ets" else {}
+            )
+            run_ids[model] = conn.execute(
+                insert(ModelRun)
+                .values(
+                    kind="backtest",
+                    model_type=model,
+                    params=params,
+                    train_end_week=last_week,
+                    backtest_metrics=scores[model],
+                    duration_seconds=round(seconds, 1),
+                )
+                .returning(ModelRun.id)
+            ).scalar_one()
+            pts = points[points.model == model]
+            rows = [
+                {
+                    "model_run_id": run_ids[model],
+                    "market_id": markets[r.market],
+                    "commodity_id": commodities[r.commodity],
+                    "origin_week": r.week_start.date(),
+                    "target_week": r.target_week.date(),
+                    "horizon": int(r.horizon),
+                    "p10": None if pd.isna(r.p10) else round(float(r.p10), 2),
+                    "p50": round(float(r.p50), 2),
+                    "p90": None if pd.isna(r.p90) else round(float(r.p90), 2),
+                    "actual": round(float(r.actual), 2),
+                }
+                for r in pts.itertuples()
+            ]
+            for i in range(0, len(rows), 2000):
+                conn.execute(insert(BacktestForecast), rows[i : i + 2000])
+    return run_ids
+
+
+def render_markdown(scores: dict[str, Any], last_week: date, weeks: int, seconds: float) -> str:
+    """Backtest table: one block per commodity, models as rows, horizons as columns."""
+    lines = [
+        "# Backtest results",
+        "",
+        f"Walk-forward backtest over the {weeks} weeks ending {last_week:%d %b %Y} "
+        f"(expanding window, refitted at every origin; {seconds / 60:.1f} min). "
+        "All models are scored on the same points. Generated by `python -m pipeline.backtest`.",
+        "",
+        "Each cell: **MAPE / MASE / vs naive / coverage**.",
+        "",
+        '- **MASE** = MAE ÷ seasonal-naive MAE on the same points. Below 1 beats "same week '
+        "last year\" (the PRD's success test).",
+        '- **vs naive** = MAE ÷ naive MAE. Below 1 beats "same as last week", the harder '
+        "baseline here.",
+        "- **Coverage** = share of actuals inside P10–P90 (target ≈ 80%).",
+        "- Bold = best MAPE in the column.",
+    ]
+    for commodity in ["onion", "tomato", "potato", "all"]:
+        lines += ["", f"## {commodity.title() if commodity != 'all' else 'All commodities'}", ""]
+        header = (
+            "| Model | " + " | ".join(f"{h} week{'s' * (h > 1)} ahead" for h in HORIZONS) + " |"
+        )
+        lines += [header, "|---|" + "---|" * len(HORIZONS)]
+        best = {h: min(scores[m][commodity][str(h)]["mape"] for m in MODELS) for h in HORIZONS}
+        for model in MODELS:
+            cells = []
+            for h in HORIZONS:
+                s = scores[model][commodity][str(h)]
+                mape_txt = f"{100 * s['mape']:.1f}%"
+                if s["mape"] == best[h]:
+                    mape_txt = f"**{mape_txt}**"
+                cov = "–" if s["coverage"] is None else f"{100 * s['coverage']:.0f}%"
+                cells.append(f"{mape_txt} / {s['mase']:.2f} / {s['rel_mae_naive']:.2f} / {cov}")
+            lines.append(f"| {model} | " + " | ".join(cells) + " |")
+        n = scores["lightgbm"][commodity]["1"]["n"]
+        lines.append(f"\n_n = {n} points per model at h=1._")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--weeks", type=int, default=52)
+    parser.add_argument("--workers", type=int, default=None)
+    parser.add_argument("--no-write", action="store_true", help="don't save to the database")
+    parser.add_argument("--report", type=Path, default=None, help="write a Markdown table here")
+    args = parser.parse_args(argv)
+
+    configure_logging(get_settings().log_level)
+    engine = get_engine()
+    points, scores, last_week, seconds = run_backtest(
+        engine, today=today_ist(), weeks=args.weeks, workers=args.workers
+    )
+    report = render_markdown(scores, last_week, args.weeks, seconds)
+    sys.stdout.write(report)
+    if args.report:
+        args.report.write_text(report, encoding="utf-8")
+    if not args.no_write:
+        ids = write_results(engine, points, scores, last_week, seconds)
+        logger.info("Saved model_runs %s and %d backtest points", ids, len(points))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

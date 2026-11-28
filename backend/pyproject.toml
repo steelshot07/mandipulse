@@ -19,6 +19,8 @@ dependencies = [
     "numpy>=2.0",
     "scipy>=1.13",
     "pandas>=2.2",
+    "lightgbm>=4.3",
+    "statsforecast>=1.7",
 ]
 
 [project.optional-dependencies]
@@ -51,7 +53,7 @@ plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
 # No type stubs shipped (pandas-stubs would be another dependency).
-module = ["scipy.*", "pandas.*"]
+module = ["scipy.*", "pandas.*", "lightgbm.*", "statsforecast.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
