@@ -38,9 +38,14 @@ Running log of decisions, gotchas and project state. Update at the end of every 
   - Result: LightGBM beats naive only for onion (4-week MAE -18%). Tomato and potato tie or
     lose slightly. LightGBM bands are under-covered (52–70% vs 80%); ETS is calibrated.
     See Findings #6.
-- **Next:** Phase 5. Calibrate LightGBM bands first (conformal, on pre-backtest weeks), and
-  decide the model per commodity. Phase 2's 3-day check is still pending
-  (27–29 Nov).
+- **Pre-Phase-5 fix — done 2026-11-28.** `pipeline/calibrate.py`: conformal (CQR, log space)
+  band offsets and the per-commodity model choice, both fitted on a selection window (the
+  52 weeks before the test window). Test coverage is now 75–88%. The choice from the selection
+  year (ETS onion, LightGBM potato) was the reverse of the test-year winners (Findings #6a).
+  model_runs 5–9 (lightgbm, lightgbm_cal, ets, seasonal_naive, naive).
+- **Next:** Phase 5. Re-fit the offsets and the choice on the latest 52 weeks, which gives
+  LightGBM (calibrated) for onion and ETS for tomato and potato. Phase 2's 3-day check is still
+  pending (28–29 Nov).
 
 ## Decisions
 - **Price source is data.gov.in, not CEDA.** CEDA only has monthly data. Resource
@@ -67,6 +72,8 @@ Running log of decisions, gotchas and project state. Update at the end of every 
 - **Packages approved 2026-11-28:** lightgbm, statsforecast (2.x no longer needs numba).
 - **Model target is log(price_{t+h} / price_t)**, so one model covers markets at different
   price levels. LightGBM uses `num_threads=1` and parallelism comes from a process pool.
+- **Backtest default is half the logical CPUs** (6 on this laptop). 12 processes ran out of
+  Windows virtual memory ("paging file is too small") during ETS.
 - **Don't tune on the backtest window.** Any tuning or calibration uses earlier weeks, so the
   reported backtest stays honest.
 - **Daily job re-reads 10 days, not 1.** Mandis report late. Re-reading costs one API page

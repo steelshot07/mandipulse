@@ -114,9 +114,28 @@ All four models are scored on the same 834 points per horizon.
 - **Cost:** the full backtest took 9.2 minutes on a 6-core laptop: LightGBM 1.7 min for 1,872
   fits, ETS 7.5 min.
 
-What this means for Phase 5:
-1. Calibrate LightGBM's bands (e.g. conformal widening fitted on weeks *before* the backtest
-   window, so the backtest stays honest).
-2. Consider publishing LightGBM for onion only, with ETS (calibrated bands, naive-level
-   accuracy) for tomato and potato. The Accuracy page should show naive alongside seasonal
-   naive.
+### 6a. Calibration fix and model choice (fitted on the year before the test window)
+
+Re-run with a second, earlier window (52 weeks to 17 Nov 2025) used only to fit the band
+calibration and the model choice, so the test year stays untouched (`pipeline/calibrate.py`).
+
+- **Conformal calibration fixes the bands.** Split conformal quantile regression in log space,
+  one offset per commodity × horizon, widened LightGBM's bands by ×1.02–1.23. Test-year coverage
+  went from 52–70% to **75–88%** (80% overall at 1 week, 84% at 2–4 weeks). P50 is unchanged.
+  Potato is still slightly under (75–79%); its test year was more turbulent than the year
+  before.
+- **Which model wins isn't stable from year to year.** In the selection year LightGBM beat
+  naive for potato (0.95) but not onion (1.05) or tomato (1.01). The rule therefore chose
+  ETS for onion and LightGBM for potato, the reverse of what the test year rewarded. Following
+  that pre-registered choice in the test year gives naive-level accuracy for every commodity,
+  with calibrated bands. We report this as is and don't override the rule using the test year.
+- **What gets published (Phase 5):** the same rule applied to the *most recent* 52 weeks, i.e.
+  the test year above. That gives **LightGBM (calibrated) for onion, ETS for tomato and potato**.
+  Phase 5 must re-fit the offsets and the choice on that latest year. The values stored in
+  `model_runs.params` (`lightgbm_cal`: `calibration.offsets`, `selection`) are the ones from
+  the selection window, which the backtest needs.
+- **Honest summary for users:** over 1–4 weeks, nothing we tried reliably beats "same as last
+  week" by much. The value is in calibrated ranges and in the onion seasonality and rain signal
+  when it holds. A simple average of LightGBM and ETS is a candidate for a steadier choice later.
+- **Cost:** 26.8 min for both windows on 6 worker processes. 12 workers ran out of Windows
+  virtual memory during ETS, so the default is now half the logical CPUs.
