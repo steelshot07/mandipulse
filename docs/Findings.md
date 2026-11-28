@@ -139,3 +139,26 @@ calibration and the model choice, so the test year stays untouched (`pipeline/ca
   when it holds. A simple average of LightGBM and ETS is a candidate for a steadier choice later.
 - **Cost:** 26.8 min for both windows on 6 worker processes. 12 workers ran out of Windows
   virtual memory during ETS, so the default is now half the logical CPUs.
+
+### 6b. Averaging LightGBM and ETS is the steadiest choice
+
+The ensemble is the geometric mean of LightGBM's and ETS's P10/P50/P90, with its own conformal
+band calibration fitted on the selection year (`calibrate.ensemble`).
+
+- **It beat naive in both years, for every commodity.** This is the one candidate that does.
+  | MAE vs naive | Selection year (avg h1–4) | Test year h1 / h2 / h3 / h4 |
+  |---|---|---|
+  | Onion | 0.96 | 0.94 / 0.94 / 0.91 / 0.83 |
+  | Tomato | 0.96 | 1.01 / 1.01 / 0.97 / 1.01 |
+  | Potato | 0.91 | 0.96 / 0.97 / 0.98 / 0.97 |
+  Tomato is still only level with naive in the test year. LightGBM alone flipped between
+  winning and losing from one year to the next (6a).
+- **Best overall MAPE at every horizon** in the test year: 11.8 / 16.6 / 20.4 / 23.2% against
+  naive's 12.2 / 17.1 / 21.9 / 25.7%.
+- **Bands stay calibrated: 80–83% overall** (71–86% by commodity and horizon). It needed much
+  less widening than LightGBM (×0.97–1.05), because ETS's bands are already wide. Potato at
+  4 weeks is the weak spot (71%).
+- **Caveat:** the ensemble was added after the test year had been seen once (6a). It also wins
+  in the untouched selection year, and a rule of "lowest MAE vs naive in the selection year"
+  would have picked it for all three commodities. So it isn't a test-year pick, but it is a
+  second look.

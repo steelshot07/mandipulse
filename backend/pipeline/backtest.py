@@ -39,7 +39,7 @@ from pipeline.train import HORIZONS, NUM_ROUNDS, PARAMS, fit_quantiles, predict_
 logger = get_logger(__name__)
 
 MODELS = ("lightgbm", "ets", "seasonal_naive", "naive")  # walk-forward models
-REPORT_MODELS = ("lightgbm", "lightgbm_cal", "ets", "seasonal_naive", "naive")
+REPORT_MODELS = ("lightgbm", "lightgbm_cal", "ensemble", "ets", "seasonal_naive", "naive")
 MIN_TRAIN_ROWS = 200
 CHUNK = 13  # origins per worker task
 
@@ -89,7 +89,8 @@ class BacktestResult:
     points: pd.DataFrame  # test window, all REPORT_MODELS
     scores: dict[str, Any]
     selection_scores: dict[str, Any]  # selection window (weeks before the test window)
-    offsets: dict[str, dict[str, float]]
+    offsets: dict[str, dict[str, float]]  # LightGBM band offsets
+    ensemble_offsets: dict[str, dict[str, float]]
     selection: dict[str, str]
     last_week: date
     selection_last_week: date
@@ -111,21 +112,25 @@ def run_backtest(
 
     logger.info("Selection window: %d weeks to %s", weeks, sel_last.date())
     sel_points = _window_points(features, panel, _targets(sel_last, weeks), workers)
-    sel_scores = score(sel_points)
+    sel_ens = calibrate.ensemble(sel_points)
+    sel_scores = score(pd.concat([sel_points, sel_ens], ignore_index=True))
     offsets = calibrate.conformal_offsets(sel_points[sel_points.model == "lightgbm"])
+    ens_offsets = calibrate.conformal_offsets(sel_ens)
     commodities = sorted(panel.commodity.unique())
     selection = calibrate.select_models(sel_scores, commodities)
-    logger.info("Offsets %s; selection %s", offsets, selection)
+    logger.info("Offsets %s; ensemble %s; selection %s", offsets, ens_offsets, selection)
 
     logger.info("Test window: %d weeks to %s", weeks, last_week.date())
     points = _window_points(features, panel, _targets(last_week, weeks), workers)
     cal = calibrate.apply_offsets(points[points.model == "lightgbm"], offsets)
-    points = pd.concat([points, cal.assign(model="lightgbm_cal")], ignore_index=True)
+    ens = calibrate.apply_offsets(calibrate.ensemble(points), ens_offsets)
+    points = pd.concat([points, cal.assign(model="lightgbm_cal"), ens], ignore_index=True)
     return BacktestResult(
         points=points,
         scores=score(points),
         selection_scores=sel_scores,
         offsets=offsets,
+        ensemble_offsets=ens_offsets,
         selection=selection,
         last_week=last_week.date(),
         selection_last_week=sel_last.date(),
@@ -240,6 +245,16 @@ def _params(model: str, res: BacktestResult) -> dict[str, Any]:
             }
             params["selection"] = res.selection
         return params
+    if model == "ensemble":
+        return {
+            "members": ["lightgbm", "ets"],
+            "combine": "geometric mean of P10/P50/P90",
+            "calibration": {
+                "method": "split conformal (CQR), log space",
+                "fitted_on_weeks_to": res.selection_last_week.isoformat(),
+                "offsets": res.ensemble_offsets,
+            },
+        }
     return {"season_length": 52, "level": 80} if model == "ets" else {}
 
 
@@ -316,20 +331,29 @@ def render_markdown(res: BacktestResult, weeks: int) -> str:
         "baseline here.",
         "- **Coverage** = share of actuals inside P10–P90 (target ≈ 80%).",
         "- **lightgbm_cal** = LightGBM with conformal band calibration (same P50 as lightgbm).",
+        "- **ensemble** = geometric mean of LightGBM and ETS (P10, P50, P90), with its own "
+        "conformal band calibration.",
         "- Bold = best MAPE in the column. ★ = model chosen for publishing.",
         "",
         "## Calibration and model choice (fitted on the selection window)",
         "",
-        "| Commodity | Published model | LightGBM vs naive, avg h1–4 "
-        "| Band factor h1 / h2 / h3 / h4 |",
-        "|---|---|---|---|",
+        "| Commodity | Published model (rule) | Vs naive, avg h1–4: LightGBM / ensemble "
+        "| Band factor h1–h4: LightGBM | Band factor h1–h4: ensemble |",
+        "|---|---|---|---|---|",
     ]
+
+    def factors(offsets: dict[str, dict[str, float]], commodity: str) -> str:
+        return " / ".join(f"×{math.exp(offsets[commodity][str(h)]):.2f}" for h in HORIZONS)
+
+    def sel_rel(model: str, commodity: str) -> float:
+        rel = [s["rel_mae_naive"] for s in res.selection_scores[model][commodity].values()]
+        return float(sum(rel)) / len(rel)
+
     for commodity in ["onion", "tomato", "potato"]:
-        rel = [s["rel_mae_naive"] for s in res.selection_scores["lightgbm"][commodity].values()]
-        factors = " / ".join(f"×{math.exp(res.offsets[commodity][str(h)]):.2f}" for h in HORIZONS)
         lines.append(
             f"| {commodity.title()} | {_published(res.selection, commodity)} "
-            f"| {sum(rel) / len(rel):.2f} | {factors} |"
+            f"| {sel_rel('lightgbm', commodity):.2f} / {sel_rel('ensemble', commodity):.2f} "
+            f"| {factors(res.offsets, commodity)} | {factors(res.ensemble_offsets, commodity)} |"
         )
     lines.append(
         "\n_Band factor k: P10 is divided by k and P90 multiplied by k (k < 1 narrows). "

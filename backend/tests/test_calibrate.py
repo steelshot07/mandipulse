@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 from pipeline import metrics
-from pipeline.calibrate import apply_offsets, conformal_offsets, select_models
+from pipeline.calibrate import apply_offsets, conformal_offsets, ensemble, select_models
 
 
 def _points(actual: np.ndarray, half_width: float, commodity: str = "onion") -> pd.DataFrame:
@@ -74,3 +74,19 @@ def test_selection_publishes_lightgbm_only_where_it_beat_naive() -> None:
         "tomato": "ets",
         "potato": "ets",
     }
+
+
+def test_ensemble_is_geometric_mean_of_lightgbm_and_ets_where_both_exist() -> None:
+    key = {"commodity": "onion", "market": "nashik", "horizon": 1, "actual": 100.0}
+    weeks = pd.to_datetime(["2026-01-05", "2026-01-12"])
+    rows = [
+        {**key, "week_start": weeks[0], "model": "lightgbm", "p10": 80, "p50": 100, "p90": 125},
+        {**key, "week_start": weeks[0], "model": "ets", "p10": 45, "p50": 144, "p90": 180},
+        {**key, "week_start": weeks[1], "model": "lightgbm", "p10": 80, "p50": 100, "p90": 125},
+        {**key, "week_start": weeks[0], "model": "naive", "p10": None, "p50": 90, "p90": None},
+    ]
+    ens = ensemble(pd.DataFrame(rows))
+    assert len(ens) == 1  # week 2 has no ETS forecast
+    row = ens.iloc[0]
+    assert (row.model, row.actual) == ("ensemble", 100.0)
+    assert np.allclose([row.p10, row.p50, row.p90], [60.0, 120.0, 150.0])

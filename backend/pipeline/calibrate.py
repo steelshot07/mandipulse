@@ -50,6 +50,24 @@ def apply_offsets(points: pd.DataFrame, offsets: dict[str, dict[str, float]]) ->
     return out
 
 
+def ensemble(points: pd.DataFrame) -> pd.DataFrame:
+    """Equal-weight LightGBM + ETS: geometric mean of their P10, P50 and P90.
+
+    The mean is taken in log space, matching the models' log-price targets. Only points where
+    both models have a band are kept. The bands are raw; calibrate them with
+    conformal_offsets/apply_offsets like LightGBM's.
+    """
+    key = ["commodity", "market", "week_start", "horizon"]
+    lgb = points[points.model == "lightgbm"].set_index(key)
+    ets = points[points.model == "ets"].set_index(key)[["p10", "p50", "p90"]]
+    both = lgb.join(ets, rsuffix="_ets", how="inner")
+    for col in ("p10", "p50", "p90"):
+        both[col] = np.sqrt(both[col].to_numpy(float) * both[f"{col}_ets"].to_numpy(float))
+    both = both.dropna(subset=["p10", "p50", "p90"])
+    out = both.drop(columns=[f"{c}_ets" for c in ("p10", "p50", "p90")]).reset_index()
+    return out.assign(model="ensemble")
+
+
 def select_models(scores: dict[str, Any], commodities: list[str]) -> dict[str, str]:
     """selection[commodity] = 'lightgbm' or 'ets', from selection-window scores."""
     selection = {}

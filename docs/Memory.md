@@ -43,8 +43,11 @@ Running log of decisions, gotchas and project state. Update at the end of every 
   52 weeks before the test window). Test coverage is now 75–88%. The choice from the selection
   year (ETS onion, LightGBM potato) was the reverse of the test-year winners (Findings #6a).
   model_runs 5–9 (lightgbm, lightgbm_cal, ets, seasonal_naive, naive).
-- **Next:** Phase 5. Re-fit the offsets and the choice on the latest 52 weeks, which gives
-  LightGBM (calibrated) for onion and ETS for tomato and potato. Phase 2's 3-day check is still
+- **Ensemble tried 2026-11-28** (geometric mean of LightGBM + ETS, own conformal calibration):
+  it beats naive in both years for all 3 commodities, with the best overall MAPE and 80–83%
+  coverage (Findings #6b). model_runs 10–15.
+- **Next:** Phase 5. Proposed: publish the calibrated ensemble for all commodities (awaiting the
+  user's decision), with offsets re-fitted on the latest 52 weeks. Phase 2's 3-day check is still
   pending (28–29 Nov).
 
 ## Decisions
