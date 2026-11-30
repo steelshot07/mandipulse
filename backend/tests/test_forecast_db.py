@@ -44,9 +44,9 @@ def _frame(p50: float) -> pd.DataFrame:
                 "horizon": 1,
                 "target_week": pd.Timestamp(TARGET),
                 "current_price": 1000.0,
-                "p10": 900.0,
+                "p10": p50 * 0.8,
                 "p50": p50,
-                "p90": 1300.0,
+                "p90": p50 * 1.2,
                 "signal": "rising",
                 "drivers": [{"key": "season", "label": "Time of year", "effect_pct": 5.0}],
             }
