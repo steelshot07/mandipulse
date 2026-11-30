@@ -79,7 +79,15 @@ def test_forecasts_never_overwritten_and_scoring_is_idempotent(migrated_db: str)
     assert run_evaluate(engine, date(2025, 3, 24)) == 1
     assert run_evaluate(engine, date(2025, 3, 31)) == 0
     with engine.connect() as conn:
-        acc = conn.execute(select(ForecastAccuracy)).scalars().one()
+        # A Core connection returns column rows, not ORM objects: select the columns.
+        acc = conn.execute(
+            select(
+                ForecastAccuracy.actual_price,
+                ForecastAccuracy.naive_price,
+                ForecastAccuracy.seasonal_naive_price,
+                ForecastAccuracy.abs_pct_error,
+            )
+        ).one()
         n = conn.scalar(select(func.count()).select_from(ForecastAccuracy))
     assert n == 1
     assert (acc.actual_price, acc.naive_price, acc.seasonal_naive_price) == (1200, 1000, 800)
