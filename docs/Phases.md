@@ -75,7 +75,7 @@ Build one phase at a time. Each phase ends with acceptance checks that must pass
 
 ---
 
-## Phase 5 — Forecast pipeline + API (3–4 days)
+## Phase 5 — Forecast pipeline + API (3–4 days) ✅ done 2026-11-30
 **Build**
 - `pipeline/predict.py` writes to `forecasts` with signal + SHAP top drivers.
 - `pipeline/evaluate.py` fills `forecast_accuracy` for matured forecasts.
@@ -83,9 +83,9 @@ Build one phase at a time. Each phase ends with acceptance checks that must pass
 - API: `/forecast`, `/accuracy`, `/forecast/best-mandi`.
 
 **Done when**
-- Weekly job runs end-to-end on GitHub Actions.
-- Old forecasts are never overwritten (check row counts across two runs).
-- `/forecast` returns P10/P50/P90, signal and drivers for every v1 series.
+- Weekly job runs end-to-end on GitHub Actions. ✅ run 46412718015, 68 forecasts in 23 s.
+- Old forecasts are never overwritten (check row counts across two runs). ✅ 68 → 68; second run logged 0 rows.
+- `/forecast` returns P10/P50/P90, signal and drivers for every v1 series. ✅ 17 of 17.
 
 ---
 

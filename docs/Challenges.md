@@ -72,7 +72,9 @@ succeeded**:
 - The GitHub → AWS deploy (OIDC) first failed: GitHub now sends an ID-qualified token
   subject (`repo:owner@id/name@id:...`) that the role's trust policy didn't match. I found the
   real subject in CloudTrail, accepted both forms (main branch only), and the next deploy passed.
-<!-- Fill in after 3 consecutive scheduled runs: dates + rows inserted. -->
+- The schedule then ran on its own for **3 consecutive nights**: 27, 28 and 29 Nov 2026 at 20:00
+  IST, inserting 0, 22 and 25 new rows (0 on the first night because the manual run that morning
+  had already loaded that day's prices).
 
 **Takeaways.**
 - Check *where* a job runs, not just *whether* the code works. Government and regional APIs
@@ -83,3 +85,74 @@ succeeded**:
   seconds, before I changed any infrastructure.
 - Designing for failure from day one (run logging, idempotent writes, non-zero exits) made
   this a non-event for data integrity.
+
+---
+
+## 2. The model looked good until I tested it honestly (2026-11-28 → 30)
+
+**Situation.** The PRD's success test was "beat seasonal naive (same week last year), MASE < 1,
+on 2 of 3 commodities at 1 week". The first 52-week walk-forward backtest passed easily: MASE
+0.14 (onion), 0.39 (tomato), 0.07 (potato). It would have been easy to stop there.
+
+**What the easy test hid.**
+- **The baseline was weak.** That year potato crashed to about ₹500/quintal (vs ₹1,100 a year
+  earlier) and onion tripled from September, so "same week last year" was 43–85% off. The
+  honest benchmark is "same as last week" (naive). Against it, LightGBM won only for onion
+  (4-week error −18%). Tomato and potato tied or lost slightly (MAE ratio 0.98–1.07).
+- **The uncertainty was wrong.** LightGBM's P10–P90 ranges should contain about 80% of actual
+  prices, but contained only **52–70%**. A user would have trusted ranges that were too narrow.
+
+**Rule I held to:** don't tune on the test year. Any fix had to be fitted on data *before* the
+52-week test window, or the reported numbers would be optimistic.
+
+**Step 1: calibrate on an earlier year.** I added a second 52-week *selection window* before
+the test window and used it for two things only (`pipeline/calibrate.py`):
+- **Conformal calibration** (split conformal quantile regression, in log space). For each
+  commodity × horizon, it measures how far actual prices fell outside the band in the
+  selection year and widens the band by that amount (×1.02–1.23).
+  Test-year coverage went from 52–70% to **75–88%**.
+- **A fixed model-choice rule:** publish LightGBM where it beat naive in the selection year,
+  otherwise ETS.
+
+**The surprise.** In the selection year LightGBM beat naive for *potato* but not *onion*, the
+reverse of the test year. Following the rule in the test year gave naive-level accuracy
+everywhere: the model that wins in one year isn't reliably the model that wins the next. I
+reported that rather than quietly switching the rule using test-year results.
+
+**Step 2: average instead of choose.** LightGBM (uses seasonality, rainfall and festival
+features) and ETS (smooths the series' own history, with well-calibrated ranges) make different
+kinds of mistakes, so I tried an equal-weight average (geometric mean of their P10/P50/P90),
+with its own conformal calibration from the selection year.
+
+| MAE vs naive | Selection year (avg 1–4 wks) | Test year, 1 / 2 / 3 / 4 wks |
+|---|---|---|
+| Onion | 0.96 | 0.94 / 0.94 / 0.91 / 0.83 |
+| Tomato | 0.96 | 1.01 / 1.01 / 0.97 / 1.01 |
+| Potato | 0.91 | 0.96 / 0.97 / 0.98 / 0.97 |
+
+It was the **only option that beat "same as last week" in both years for all three
+commodities**, had the best overall error at every horizon in the test year (MAPE 11.8 / 16.6
+/ 20.4 / 23.2% vs naive's 12.2 / 17.1 / 21.9 / 25.7%), and kept 80–83% coverage. It's what the
+site publishes. I documented one caveat: I tried the average after seeing the test year once,
+though it also wins in the untouched selection year.
+
+**Practical snags along the way.**
+- The two-window backtest crashed with "the paging file is too small": 12 ETS worker processes
+  (one per logical CPU) used up Windows' virtual memory. Defaulting to half the logical CPUs
+  (≈ physical cores) fixed it with little speed loss: ~15–27 min for both windows.
+- Each backtest writes new `model_runs` rows rather than updating old ones, so every result
+  quoted here can be traced to a stored run (runs 1–15).
+
+**Result.** Phase 5 publishes the calibrated average weekly. The Accuracy page shows the
+published model next to *both* baselines, and live forecasts are scored against the same
+baselines as they mature.
+
+**Takeaways.**
+- Pick the baseline that's hardest to beat, not the one in the spec. Check what it means in
+  *this* data (a crash year ruins "same week last year").
+- Check calibration, not just point error. A forecast range that's too narrow misleads users
+  more than a slightly worse P50.
+- Keep a clean split: fit calibration and model choice on earlier data, report on later data,
+  and say so when you look twice.
+- Negative results are results. "Nothing beats last week's price by much for tomato" is useful
+  to a farmer and honest in an interview.

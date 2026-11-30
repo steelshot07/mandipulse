@@ -45,7 +45,7 @@ Running log of decisions, gotchas and project state. Update at the end of every 
 - **Ensemble tried 2026-11-28** (geometric mean of LightGBM + ETS, own conformal calibration):
   it beats naive in both years for all 3 commodities, with the best overall MAPE and 80–83%
   coverage (Findings #6b). model_runs 10–15.
-- **Phase 5 (forecast pipeline + API) — code done 2026-11-30, waiting on the GitHub run.**
+- **Phase 5 (forecast pipeline + API) — done 2026-11-30.**
   - Migration `0004` (`forecasts` insert-only with `uq_forecast`, `forecast_accuracy` with
     naive/seasonal-naive prices). Applied to Supabase by hand.
   - `pipeline/predict.py` (calibrated LightGBM+ETS average, signal, drivers), `evaluate.py`,
@@ -53,8 +53,10 @@ Running log of decisions, gotchas and project state. Update at the end of every 
   - Workflows: `weekly.yml` (Mon 07:00 IST), `backtest.yml` (monthly, 2nd 02:00 IST).
   - API: `/forecast`, `/forecast/best-mandi`, `/accuracy`. 503 code `unavailable` when prices
     are stale or no forecast exists.
-  - **Still to do:** first weekly run on GitHub (workflow_dispatch), then a second run to show
-    row counts don't change.
+  - Verified: GitHub `Weekly forecast` run 46412718015 wrote 68 forecasts (17 series × 4
+    horizons, made on 2026-11-23) in 23 s. A second run added 0 rows (ingestion_runs 18, 19).
+  - First scores land Mon 7 Dec (target week 23 Nov settles after one week).
+- **Next:** Phase 6 (frontend dashboard).
 
 ## Decisions
 - **Price source is data.gov.in, not CEDA.** CEDA only has monthly data. Resource
@@ -145,6 +147,12 @@ Running log of decisions, gotchas and project state. Update at the end of every 
 - Stack updates that don't change secrets: `aws cloudformation deploy --profile mandipulse ...`
   without the NoEcho parameters keeps their previous values.
 
+- **Postgres checks CHECK constraints before `ON CONFLICT DO NOTHING`.** A conflicting row with
+  invalid values (e.g. P50 outside P10–P90) still raises `CheckViolation` instead of being
+  skipped.
+- **`select(Model)` on a Core `Connection` returns column rows, not ORM objects**, so
+  `.scalars()` gives the first column (the id). Select the columns explicitly, or use a
+  `Session`.
 - On Windows, statsforecast `n_jobs > 1` can't spawn workers from a stdin script. Forecasting
   uses `n_jobs=1` (one cutoff, seconds).
 - IMD: yearly final netCDF via POST `RF25=<year>` (empty body = not published); real-time
