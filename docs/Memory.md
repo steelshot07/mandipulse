@@ -2,11 +2,12 @@
 
 Running log of decisions, gotchas and project state. Update at the end of every session (Rules.md).
 
-## Current state (2026-11-27)
+## Current state (2026-11-30)
 - **Phase 0 (setup) — done.**
 - **Phase 1 (schema + backfill) — done.** 44,404 daily price reports from 2019-01-01 for 17
   market × commodity series. CI ran the database test (33 passed).
-- **Phase 2 (daily ingestion) — code done, waiting on the live check.**
+- **Phase 2 (daily ingestion) — done 2026-11-30.** Scheduled Lambda runs succeeded on 27, 28
+  and 29 Nov at 20:00 IST (ingestion_runs 13, 15, 16).
   - `python -m ingestion.run_daily` re-reads the last 10 days. Verified against Supabase:
     re-runs insert 0, and a failed run is marked `failed` with the error and exits 1.
   - `GET /status/ingestion` returns the last 14 runs and per-series freshness.
@@ -20,8 +21,6 @@ Running log of decisions, gotchas and project state. Update at the end of every 
     deactivate its key when not changing the stack). The first Lambda run from Mumbai succeeded:
     26 rows inserted in 30 s.
   - GitHub OIDC deploy verified 2026-11-27: `Deploy ingestion` ships code after CI on main.
-  - **Still to do:** 3 consecutive scheduled runs (27, 28, 29 Nov at 20:00 IST). Check
-    `ingestion_runs` or `/status/ingestion`.
 - **Phase 3 (cleaning + analytics) — done 2026-11-27.**
   - Migration `0002` adds materialized `v_prices_clean` (outlier flags) and `v_prices_weekly`
     (full week calendar, gaps, ≤ 2-week fill). Both refresh after every price run (~9 s).
@@ -46,9 +45,16 @@ Running log of decisions, gotchas and project state. Update at the end of every 
 - **Ensemble tried 2026-11-28** (geometric mean of LightGBM + ETS, own conformal calibration):
   it beats naive in both years for all 3 commodities, with the best overall MAPE and 80–83%
   coverage (Findings #6b). model_runs 10–15.
-- **Next:** Phase 5. Proposed: publish the calibrated ensemble for all commodities (awaiting the
-  user's decision), with offsets re-fitted on the latest 52 weeks. Phase 2's 3-day check is still
-  pending (28–29 Nov).
+- **Phase 5 (forecast pipeline + API) — code done 2026-11-30, waiting on the GitHub run.**
+  - Migration `0004` (`forecasts` insert-only with `uq_forecast`, `forecast_accuracy` with
+    naive/seasonal-naive prices). Applied to Supabase by hand.
+  - `pipeline/predict.py` (calibrated LightGBM+ETS average, signal, drivers), `evaluate.py`,
+    `run_weekly.py` (logs job `weekly_forecast` in ingestion_runs). ~30 s locally.
+  - Workflows: `weekly.yml` (Mon 07:00 IST), `backtest.yml` (monthly, 2nd 02:00 IST).
+  - API: `/forecast`, `/forecast/best-mandi`, `/accuracy`. 503 code `unavailable` when prices
+    are stale or no forecast exists.
+  - **Still to do:** first weekly run on GitHub (workflow_dispatch), then a second run to show
+    row counts don't change.
 
 ## Decisions
 - **Price source is data.gov.in, not CEDA.** CEDA only has monthly data. Resource
@@ -77,6 +83,13 @@ Running log of decisions, gotchas and project state. Update at the end of every 
   price levels. LightGBM uses `num_threads=1` and parallelism comes from a process pool.
 - **Backtest default is half the logical CPUs** (6 on this laptop). 12 processes ran out of
   Windows virtual memory ("paging file is too small") during ETS.
+- **Published model = calibrated LightGBM+ETS average for all commodities** (user, 2026-11-30;
+  Findings #6b). Offsets are re-fitted each week from the newest backtest's LightGBM + ETS points.
+- **Drivers use LightGBM's `pred_contrib`** (exact TreeSHAP), not the `shap` package (user,
+  2026-11-30). They explain the LightGBM half only; the API says so.
+- **Best-mandi transport:** ₹0.40/quintal/km default, user-adjustable 0–5, straight line × 1.3,
+  ≤ 400 km (user, 2026-11-30). District HQ coordinates in `app/core/transport.py`.
+- **Monthly backtest refreshes calibration** instead of a weekly backtest (user, 2026-11-30).
 - **Don't tune on the backtest window.** Any tuning or calibration uses earlier weeks, so the
   reported backtest stays honest.
 - **Daily job re-reads 10 days, not 1.** Mandis report late. Re-reading costs one API page
@@ -132,6 +145,8 @@ Running log of decisions, gotchas and project state. Update at the end of every 
 - Stack updates that don't change secrets: `aws cloudformation deploy --profile mandipulse ...`
   without the NoEcho parameters keeps their previous values.
 
+- On Windows, statsforecast `n_jobs > 1` can't spawn workers from a stdin script. Forecasting
+  uses `n_jobs=1` (one cutoff, seconds).
 - IMD: yearly final netCDF via POST `RF25=<year>` (empty body = not published); real-time
   daily raw float32 (129×135, row-major lat, lon) via POST `rain=ddmmyyyy`. -999 = missing.
 - Supabase API roles (`anon`, `authenticated`) are revoked on all views. Materialized views

@@ -1,0 +1,46 @@
+name: Monthly backtest
+
+# Re-runs the two-window walk-forward backtest (~30-40 min on a 4-core runner). Its newest
+# LightGBM and ETS points are what the weekly job fits the band calibration on, so this
+# keeps the calibration current. Writes new model_runs/backtest_forecasts rows only.
+# Needs repo secret DATABASE_URL.
+on:
+  schedule:
+    - cron: "30 20 1 * *" # 1st of the month 20:30 UTC = 02:00 IST on the 2nd
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backtest
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      ENV: production
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      LOG_LEVEL: INFO
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install
+        run: pip install .
+      - name: Backtest
+        run: python -m pipeline.backtest --workers 4 --report backtest.md
+      - name: Keep the report
+        uses: actions/upload-artifact@v4
+        with:
+          name: backtest-report
+          path: backend/backtest.md
+          retention-days: 90

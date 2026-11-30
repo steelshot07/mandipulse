@@ -30,8 +30,8 @@ Scheduled jobs:
 |---|---|---|
 | `ingest_daily` | Daily 20:00 | Pull latest mandi prices, upsert raw rows, log run |
 | `ingest_rainfall` | Weekly Mon 06:00 | Re-read last 21 days of IMD real-time rainfall per mandi (GitHub Actions, `rainfall.yml`) |
-| `retrain_and_forecast` | Weekly Mon 07:00 | Rebuild features, retrain, write new forecasts |
-| `evaluate` | Weekly Mon 07:30 | Score matured forecasts against actuals |
+| `weekly_forecast` | Weekly Mon 07:00 | Retrain LightGBM + ETS, write the week's forecasts (insert-only), then score matured forecasts (GitHub Actions, `weekly.yml` → `pipeline.run_weekly`) |
+| `backtest` | Monthly, 2nd 02:00 | Two-window walk-forward backtest; its latest points feed the weekly band calibration (`backtest.yml`) |
 | `send_alerts` | Weekly Mon 08:00 | Telegram digests + threshold alerts |
 
 Jobs call Python entry points directly; they don't go through the API. `ingest_daily` runs as an **AWS Lambda in ap-south-1 (Mumbai)** triggered by EventBridge Scheduler, because data.gov.in only accepts Indian IPs (docs/Challenges.md #1). Infra: `infra/aws/ingest-stack.yaml`; code deploys from GitHub Actions via OIDC after CI passes. Jobs that don't call data.gov.in run on GitHub Actions cron (free).
@@ -47,7 +47,7 @@ Jobs call Python entry points directly; they don't go through the API. `ingest_d
 | Data | pandas, numpy | Cleaning, features |
 | Rainfall | numpy, scipy (netCDF) | IMD gridded data → ~55 km box around each mandi |
 | Models | statsforecast 2.x (ETS baseline), LightGBM 4.x (main, quantile) | Fast on CPU, strong on tabular lags, gives P10/P50/P90 |
-| Explainability | SHAP (TreeExplainer) | "Why" panel |
+| Explainability | Exact TreeSHAP from LightGBM's own `pred_contrib` (no `shap` package) | "Why" panel |
 | Scheduling | GitHub Actions cron | Free, logs visible |
 | Bot | python-telegram-bot | Simple alerts |
 | Frontend | React + Vite + TypeScript + Tailwind | Fast, typed |
@@ -78,8 +78,10 @@ model_runs         (id, trained_at, kind, model_type, params JSONB, train_end_we
 backtest_forecasts (id, model_run_id, market_id, commodity_id, origin_week, target_week,
                     horizon, p10 NULL, p50, p90 NULL, actual)
 forecasts          (id, model_run_id, market_id, commodity_id, made_on_week,
-                    target_week, horizon, p10, p50, p90, signal, drivers JSONB)
-forecast_accuracy  (forecast_id, actual_price, abs_pct_error, evaluated_at)
+                    target_week, horizon, current_price, p10, p50, p90, signal,
+                    drivers JSONB, created_at)  UNIQUE (market, commodity, made_on_week, horizon)
+forecast_accuracy  (forecast_id, actual_price, abs_pct_error, naive_price,
+                    seasonal_naive_price, evaluated_at)
 subscriptions      (id, telegram_chat_id, commodity_id, market_id, created_at)
 ```
 
@@ -121,11 +123,11 @@ GET  /meta/commodities
 GET  /meta/markets?commodity=onion
 GET  /prices?commodity=onion&market=lasalgaon&freq=weekly&from=2024-01-01
 GET  /forecast?commodity=onion&market=lasalgaon
-GET  /forecast/best-mandi?commodity=onion&district=nashik
+GET  /forecast/best-mandi?commodity=onion&district=nashik&horizon=1&cost_per_km=0.4
 GET  /analytics/volatility?commodity=onion
 GET  /analytics/seasonality?commodity=onion&market=lasalgaon
 GET  /analytics/rainfall-impact?commodity=onion&market=lasalgaon
-GET  /accuracy?commodity=onion&horizon=1
+GET  /accuracy?commodity=onion&horizon=1&market=lasalgaon
 GET  /status/ingestion
 GET  /export/weekly.csv?commodity=onion&market=lasalgaon
 ```
@@ -192,7 +194,11 @@ mandipulse/
 - **Main model:** one global LightGBM per commodity across markets, quantile objective at 0.1 / 0.5 / 0.9, one model per horizon (direct strategy).
 - **Features:** price lags (1–8, 52 weeks), rolling mean/std, arrivals lags (not in the data.gov.in source; skipped unless another source is added), rainfall deviation lags (2–8 weeks), week-of-year, festival flags (Diwali, etc.), market ID as category.
 - **Leakage guard:** every feature for target week *t + h* must use only data available at the end of week *t*.
+- **Published forecast (decided 2026-11-30):** the equal-weight average of LightGBM and ETS (geometric mean of P10/P50/P90), the only option that beat naive in both backtest years for all three commodities (Findings #6b). The band is widened per commodity × horizon with split conformal offsets (log space) fitted on the newest stored backtest points; the monthly backtest keeps them current.
+- **Drivers:** LightGBM P50 TreeSHAP contributions, grouped into 8 readable themes (recent trend, volatility, a year ago, time of year, Diwali, rainfall, mandi vs others, all-mandi trend); top 3 stored per forecast as % effect.
 - **Signal:** Rising if P50 > current × 1.10, Falling if < current × 0.90, else Stable.
+- **Evaluation:** a target week is scored one week after it ends (late reports); gap weeks are never scored. Each score row keeps the naive and seasonal-naive predictions so live MASE/vs-naive use the same points.
+- **Best mandi:** forecast P50 minus transport cost; distance = straight line from the district HQ × 1.3; default ₹0.40/quintal/km (user-adjustable 0–5 via `cost_per_km`); mandis within 400 km (`app/core/transport.py`).
 - **Target:** y = log(price at t+h ÷ price at t); predictions × price at t give ₹/quintal. One model per commodity × horizon × quantile, with market as a categorical feature.
 - **Metrics:** MAPE; MASE = MAE ÷ seasonal-naive MAE on the same backtest points; "vs naive" = MAE ÷ naive MAE (the tougher baseline); P10–P90 coverage. Results: `docs/Backtest.md`, interpretation in `docs/Findings.md` #6.
 - **Storage:** `model_runs` (one row per model per run, metrics JSON) and `backtest_forecasts` (every backtest point + actual). Features are built in memory each run (no `features_weekly` table).

@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -183,3 +184,46 @@ class BacktestForecast(Base):
     p50: Mapped[Decimal] = mapped_column(PRICE)
     p90: Mapped[Decimal | None] = mapped_column(PRICE)
     actual: Mapped[Decimal] = mapped_column(PRICE)
+
+
+class Forecast(Base):
+    """One published forecast. Insert-only: never updated or overwritten (Rules.md §4)."""
+
+    __tablename__ = "forecasts"
+    __table_args__ = (
+        CheckConstraint("p10 <= p50 AND p50 <= p90", name="ck_forecast_quantiles_ordered"),
+        CheckConstraint("horizon BETWEEN 1 AND 4", name="ck_forecast_horizon"),
+        UniqueConstraint(
+            "market_id", "commodity_id", "made_on_week", "horizon", name="uq_forecast"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    model_run_id: Mapped[int] = mapped_column(ForeignKey("model_runs.id"))
+    market_id: Mapped[int] = mapped_column(ForeignKey("markets.id"))
+    commodity_id: Mapped[int] = mapped_column(ForeignKey("commodities.id"))
+    made_on_week: Mapped[date] = mapped_column(Date)
+    target_week: Mapped[date] = mapped_column(Date, index=True)
+    horizon: Mapped[int] = mapped_column(SmallInteger)
+    current_price: Mapped[Decimal] = mapped_column(PRICE)
+    p10: Mapped[Decimal] = mapped_column(PRICE)
+    p50: Mapped[Decimal] = mapped_column(PRICE)
+    p90: Mapped[Decimal] = mapped_column(PRICE)
+    signal: Mapped[str] = mapped_column(String(8))  # rising | stable | falling
+    drivers: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ForecastAccuracy(Base):
+    """A matured forecast scored against the actual weekly price and both baselines."""
+
+    __tablename__ = "forecast_accuracy"
+
+    forecast_id: Mapped[int] = mapped_column(ForeignKey("forecasts.id"), primary_key=True)
+    actual_price: Mapped[Decimal] = mapped_column(PRICE)
+    abs_pct_error: Mapped[float]
+    naive_price: Mapped[Decimal] = mapped_column(PRICE)
+    seasonal_naive_price: Mapped[Decimal | None] = mapped_column(PRICE)
+    evaluated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
