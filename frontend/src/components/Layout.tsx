@@ -18,6 +18,7 @@ const NAV: NavItem[] = [
   { to: '/explore', label: 'Price Explorer', short: 'Explore', icon: '∿' },
   { to: '/forecast', label: '4-Week Forecast', short: 'Forecast', icon: '↗' },
   { to: '/analytics', label: 'Analytics', short: 'Analytics', icon: '▦' },
+  { to: '/accuracy', label: 'Model Accuracy', short: 'Accuracy', icon: '◎' },
   { to: '/status', label: 'Ingestion Status', short: 'Status', icon: '●' },
 ]
 const MORE_PATHS = ['/more', '/analytics', '/status']
@@ -25,6 +26,7 @@ const TABS: NavItem[] = [
   NAV[0],
   NAV[1],
   NAV[2],
+  NAV[4],
   { to: '/more', label: 'More', short: 'More', icon: '⋯' },
 ]
 
@@ -156,7 +158,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
       <nav
         aria-label="Main tabs"
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {TABS.map((item) => {
           const active = tabActive(item.to, pathname)

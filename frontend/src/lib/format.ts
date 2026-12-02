@@ -38,6 +38,18 @@ export function formatPct(value: number | null | undefined, digits = 1): string 
   return `${sign}${Math.abs(rounded).toFixed(digits)}%`
 }
 
+/** Unsigned share from a fraction: 0.112 → "11.2%" (errors, coverage). */
+export function formatShare(fraction: number | null | undefined, digits = 1): string {
+  if (fraction === null || fraction === undefined || !Number.isFinite(fraction)) return '–'
+  return `${(fraction * 100).toFixed(digits)}%`
+}
+
+/** A plain ratio such as MASE: 0.624 → "0.62". */
+export function formatRatio(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '–'
+  return value.toFixed(2)
+}
+
 /** Percentage change from `from` to `to` (as a percentage, e.g. 12.4). */
 export function pctChange(from: number, to: number): number {
   return (to / from - 1) * 100

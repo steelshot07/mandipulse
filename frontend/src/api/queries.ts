@@ -1,6 +1,6 @@
 // TanStack Query hooks: one per endpoint, with cache times matched to how often data changes.
 
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { ApiError, api } from './client'
 
 const MINUTE = 60_000
@@ -121,4 +121,23 @@ export function useStatus() {
     queryFn: ({ signal }) => api.status({ signal }),
     staleTime: 5 * MINUTE,
   })
+}
+
+function accuracyQuery(commodity: string, horizon: number, market?: string) {
+  return {
+    queryKey: ['accuracy', commodity, horizon, market ?? null],
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      api.accuracy({ commodity, horizon, market }, { signal }),
+    staleTime: HOUR, // scores change once a week
+  }
+}
+
+/** Commodity-wide scores for horizons 1–4 (four small requests, cached together). */
+export function useAccuracyScorecard(commodity: string) {
+  return useQueries({ queries: [1, 2, 3, 4].map((h) => accuracyQuery(commodity, h)) })
+}
+
+/** Scores and forecast-vs-actual points for one mandi at one horizon. */
+export function useAccuracyReplay(commodity: string, market: string, horizon: number) {
+  return useQuery(accuracyQuery(commodity, horizon, market))
 }

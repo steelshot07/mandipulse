@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 from app.api.routes.forecast import get_forecast_service, get_price_service
 from app.core.transport import DISTRICTS, road_km
 from app.main import create_app
-from app.schemas.forecast import AccuracyPoint, BacktestSummary, Scores
-from app.services.forecast import ForecastRow, ForecastService, live_scores, rank_mandis
+from app.schemas.forecast import AccuracyPoint, BacktestSummary, LiveSummary, Scores
+from app.services.forecast import ForecastRow, ForecastService, live_summary, rank_mandis
 from app.services.prices import PriceService
 
 TRAINED = datetime(2026, 11, 30, 2, 0, tzinfo=UTC)
@@ -49,8 +49,8 @@ class FakeForecasts(ForecastService):
             if (market is None or r.market == market) and (horizon is None or r.horizon == horizon)
         ]
 
-    def live_scores(self, commodity: str, horizon: int, market: str | None) -> Scores:
-        return Scores(n=0, mape=None, mase=None, rel_mae_naive=None, coverage=None)
+    def live(self, commodity: str, horizon: int, market: str | None) -> LiveSummary:
+        return live_summary(None)
 
     def backtest(self, commodity: str, horizon: int) -> tuple[BacktestSummary | None, int | None]:
         scores = Scores(n=429, mape=0.11, mase=0.14, rel_mae_naive=0.94, coverage=0.83)
@@ -174,19 +174,49 @@ def test_best_mandi_with_no_forecasts_is_empty_not_an_error() -> None:
 def test_accuracy_includes_points_only_for_one_market() -> None:
     c = client([])
     overall = c.get("/accuracy", params={"commodity": "onion"}).json()
-    assert overall["live"]["n"] == 0 and overall["points"] == []
+    assert overall["live"]["weeks"] == 0 and overall["points"] == []
+    assert overall["model"] == "ensemble"
     assert overall["backtest"]["models"]["ensemble"]["rel_mae_naive"] == 0.94
     one = c.get("/accuracy", params={"commodity": "onion", "market": "lasalgaon", "horizon": 2})
     assert one.status_code == 200 and one.json()["points"][0]["actual"] == 3700
 
 
-def test_live_scores_ratios() -> None:
-    # n, mape, mae, naive mae, mae on rows with a seasonal naive, seasonal-naive mae, coverage
-    s = live_scores((10, 0.1, 50.0, 100.0, 60.0, 120.0, 0.8))
-    assert (s.n, s.mape, s.rel_mae_naive, s.mase, s.coverage) == (10, 0.1, 0.5, 0.5, 0.8)
-    assert live_scores((0, None, None, None, None, None, None)).mape is None
-    no_snaive = live_scores((3, 0.1, 50.0, 100.0, None, None, 1.0))
-    assert no_snaive.mase is None and no_snaive.rel_mae_naive == 0.5
+def live_row(**over: object) -> dict[str, object]:
+    row: dict[str, object] = {
+        "n": 10,
+        "weeks": 3,
+        "first_week": date(2026, 11, 30),
+        "last_week": date(2026, 12, 14),
+        "model_mape": 0.1,
+        "naive_mape": 0.2,
+        "snaive_mape": 0.3,
+        "n_sn": 8,
+        "model_mae": 50.0,
+        "naive_mae": 100.0,
+        "model_mae_sn": 60.0,
+        "naive_mae_sn": 90.0,
+        "snaive_mae": 120.0,
+        "coverage": 0.8,
+    }
+    return {**row, **over}
+
+
+def test_live_summary_scores_model_and_baselines_on_the_same_forecasts() -> None:
+    live = live_summary(live_row())
+    assert (live.weeks, live.first_week) == (3, date(2026, 11, 30))
+    m, naive, sn = live.models["ensemble"], live.models["naive"], live.models["seasonal_naive"]
+    assert (m.n, m.mape, m.rel_mae_naive, m.mase, m.coverage) == (10, 0.1, 0.5, 0.5, 0.8)
+    assert (naive.mape, naive.mase, naive.rel_mae_naive, naive.coverage) == (0.2, 0.75, 1.0, None)
+    assert (sn.n, sn.mape, sn.mase, sn.rel_mae_naive) == (8, 0.3, 1.0, 1.3333)
+
+
+def test_live_summary_when_empty_or_without_seasonal_naive() -> None:
+    assert live_summary(None).models == {} and live_summary(live_row(n=0)).weeks == 0
+    no_sn = live_summary(
+        live_row(n_sn=0, snaive_mape=None, model_mae_sn=None, naive_mae_sn=None, snaive_mae=None)
+    )
+    assert "seasonal_naive" not in no_sn.models
+    assert no_sn.models["ensemble"].mase is None and no_sn.models["ensemble"].rel_mae_naive == 0.5
 
 
 def test_road_distance_and_ranking_tiebreak() -> None:

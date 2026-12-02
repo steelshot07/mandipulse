@@ -6,8 +6,10 @@ from decimal import Decimal
 import pandas as pd
 import pytest
 from sqlalchemy import create_engine, func, insert, select
+from sqlalchemy.orm import Session
 
 from app.db.models import Forecast, ForecastAccuracy, RawPrice
+from app.services.forecast import ForecastService
 from ingestion.analytics import refresh_price_views
 from ingestion.loader import sync_reference_data
 from pipeline.evaluate import run_evaluate
@@ -92,4 +94,16 @@ def test_forecasts_never_overwritten_and_scoring_is_idempotent(migrated_db: str)
     assert n == 1
     assert (acc.actual_price, acc.naive_price, acc.seasonal_naive_price) == (1200, 1000, 800)
     assert acc.abs_pct_error == pytest.approx(100 / 1200)
+
+    # The /accuracy queries on real Postgres: p50 1100, actual 1200, naive 1000, seasonal 800.
+    with Session(engine) as session:
+        service = ForecastService(session)
+        live = service.live("onion", 1, "lasalgaon")
+        assert service.live("onion", 1, None).models["ensemble"].n == 1
+        points = service.points("onion", 1, "lasalgaon", None)
+    assert (live.weeks, live.first_week, live.last_week) == (1, ORIGIN, ORIGIN)
+    m, naive, sn = live.models["ensemble"], live.models["naive"], live.models["seasonal_naive"]
+    assert (m.mase, m.rel_mae_naive, m.coverage) == (0.25, 0.5, 1.0)
+    assert (naive.mape, naive.mase, sn.mape, sn.mase) == (0.1667, 0.5, 0.3333, 1.0)
+    assert [(p.source, p.target_week, p.actual) for p in points] == [("live", TARGET, 1200.0)]
     engine.dispose()

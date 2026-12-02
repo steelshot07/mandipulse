@@ -17,6 +17,7 @@ import {
   YAxis,
 } from 'recharts'
 import { formatDate, formatDayMonth, formatRupee, formatRupeeCompact } from '../lib/format'
+import type { ReplayRow } from '../lib/accuracy'
 import type { ChartRow, CompareRow } from '../lib/series'
 
 const AXIS = { fontSize: 12, fill: 'var(--mp-text-muted)' }
@@ -254,6 +255,105 @@ export function LagChart({
             ))}
           </Bar>
         </BarChart>
+      </ResponsiveContainer>
+    </div>
+  )
+}
+
+/** Actual price dot: filled inside the forecast range, a hollow warning ring outside it. */
+function ReplayDot(props: { cx?: number; cy?: number; payload?: ReplayRow }) {
+  const { cx, cy, payload } = props
+  if (cx === undefined || cy === undefined || !payload) return null
+  return payload.inside === false ? (
+    <circle
+      cx={cx}
+      cy={cy}
+      r={4}
+      fill="var(--mp-surface)"
+      stroke="var(--mp-warning)"
+      strokeWidth={2}
+    />
+  ) : (
+    <circle cx={cx} cy={cy} r={2.5} fill="var(--mp-series-actual)" />
+  )
+}
+
+/** Past P10–P90 ranges with the forecast middle and the actual price that followed. */
+export function ReplayChart({
+  rows,
+  liveFrom,
+  height = 280,
+}: {
+  rows: ReplayRow[]
+  liveFrom: string | null
+  height?: number
+}) {
+  return (
+    <div
+      role="img"
+      aria-label="Past forecast ranges compared with the actual prices that followed"
+      style={{ height }}
+    >
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={rows} margin={{ top: 24, right: 12, bottom: 0, left: 0 }}>
+          <CartesianGrid vertical={false} stroke="var(--mp-border)" />
+          <XAxis
+            dataKey="week"
+            tick={AXIS}
+            tickFormatter={formatDayMonth}
+            minTickGap={24}
+            tickLine={false}
+            axisLine={{ stroke: 'var(--mp-border)' }}
+          />
+          <YAxis
+            tick={AXIS}
+            tickFormatter={formatRupeeCompact}
+            width={48}
+            tickLine={false}
+            axisLine={false}
+            domain={['auto', 'auto']}
+          />
+          <Tooltip
+            contentStyle={TOOLTIP_STYLE}
+            labelFormatter={(label) => `Week of ${formatDate(String(label))}`}
+            formatter={(value, name) => [rupeeTooltip(value), String(name)]}
+          />
+          <Area
+            dataKey="band"
+            name="Forecast range (P10–P90)"
+            stroke="none"
+            fill="var(--mp-band)"
+            fillOpacity={1}
+            isAnimationActive={false}
+            connectNulls
+          />
+          <Line
+            dataKey="p50"
+            name="Forecast (P50)"
+            stroke="var(--mp-series-forecast)"
+            strokeWidth={1.5}
+            strokeDasharray="6 4"
+            dot={false}
+            isAnimationActive={false}
+          />
+          <Line
+            dataKey="actual"
+            name="Actual"
+            stroke="var(--mp-series-actual)"
+            strokeWidth={2}
+            dot={<ReplayDot />}
+            activeDot={{ r: 4 }}
+            isAnimationActive={false}
+          />
+          {liveFrom && (
+            <ReferenceLine
+              x={liveFrom}
+              stroke="var(--mp-text-muted)"
+              strokeDasharray="3 3"
+              label={{ value: 'Live →', position: 'insideTopRight', ...AXIS }}
+            />
+          )}
+        </ComposedChart>
       </ResponsiveContainer>
     </div>
   )

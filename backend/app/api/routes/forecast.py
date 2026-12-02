@@ -25,7 +25,7 @@ from app.schemas.forecast import (
     TransportAssumptions,
 )
 from app.services.catalog import UNIT, require_commodity, require_series
-from app.services.forecast import ForecastService, rank_mandis
+from app.services.forecast import PUBLISHED_MODEL, ForecastService, rank_mandis
 from app.services.prices import PriceService, is_stale
 
 router = APIRouter()
@@ -157,7 +157,8 @@ def get_accuracy(
         horizon=horizon,
         market=market,
         unit=UNIT,
-        live=service.live_scores(commodity, horizon, market),
+        model=PUBLISHED_MODEL,
+        live=service.live(commodity, horizon, market),
         backtest=backtest,
         points=[] if market is None else service.points(commodity, horizon, market, run_id),
     )

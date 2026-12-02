@@ -102,15 +102,15 @@ Build one phase at a time. Each phase ends with acceptance checks that must pass
 
 ---
 
-## Phase 7 — Accuracy page + monitoring (2–3 days)
+## Phase 7 — Accuracy page + monitoring (2–3 days) — built, waiting on live weeks
 **Build**
 - Accuracy page: forecast vs actual chart, MAPE/MASE vs baseline by horizon.
 - Stale-data banner when a series is > 7 days old.
 - Failed-job notification (GitHub Actions email or Telegram message to you).
 
 **Done when**
-- Accuracy page shows at least 4 weeks of live evaluated forecasts.
-- Turning off ingestion for a test series triggers the stale banner.
+- Accuracy page shows at least 4 weeks of live evaluated forecasts. ⏳ Page built; until then it shows backtest scores labelled as backtest. First live scores land Mon 14 Dec; the 4th live week (1-week horizon) on Mon 4 Jan.
+- Turning off ingestion for a test series triggers the stale banner. ✅ Banner shows for a series > 7 days old; the daily watchdog also reports it (DB test).
 
 ---
 

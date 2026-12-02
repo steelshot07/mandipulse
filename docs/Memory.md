@@ -55,7 +55,8 @@ Running log of decisions, gotchas and project state. Update at the end of every 
     are stale or no forecast exists.
   - Verified: GitHub `Weekly forecast` run 46412718015 wrote 68 forecasts (17 series × 4
     horizons, made on 2026-11-23) in 23 s. A second run added 0 rows (ingestion_runs 18, 19).
-  - First scores land Mon 7 Dec (target week 23 Nov settles after one week).
+  - First scores land Mon 14 Dec: the 1-week forecasts made from week 23 Nov target week
+    30 Nov, which settles one full week later (corrected 2026-12-02; was noted as 7 Dec).
 - **Phase 6 (frontend dashboard) — done 2026-12-02.**
   - Pages: Home (overview), Explorer (compare up to 4 mandis, weekly/daily, ledger), Forecast
     (week table, chart + "same week last year" toggle, drivers per week, best mandi with
@@ -73,7 +74,22 @@ Running log of decisions, gotchas and project state. Update at the end of every 
     in `index.html` that React replaces.
   - The outlook sentence takes its direction from the API's `signal`, not the rounded % (a
     -10.0% that is "falling" by the exact numbers read "stay about the same").
-- **Next:** Phase 7 (Accuracy page + monitoring). First live scores land Mon 7 Dec.
+- **Phase 7 (Accuracy page + monitoring) — built 2026-12-02; one check waits on time.**
+  - `/accuracy` now returns `model` and `live` = {weeks, first_week, last_week, models} with
+    live scores for the published model and both baselines on the same scored forecasts.
+  - Accuracy page (`/accuracy`, in the rail and as the 4th mobile tab): commodity-wide
+    scorecard for 1–4 weeks (MAPE or MASE, model vs "last week's price" vs "same week last
+    year", in-range coverage; best value bold, compared at displayed precision), then a
+    forecast-vs-actual replay for the selected mandi (backtest + live, live wins on overlap).
+    Below 4 live weeks it shows backtest scores, labelled as backtest.
+  - Monitoring: `ingestion/watchdog.py` + `watchdog.yml` (daily 09:00 IST). The SNS alarm for
+    Lambda errors is deployed and confirmed by the user.
+  - Stale banner checked: a series > 7 days old shows the banner (browser check with
+    patched responses), and the watchdog reports it (DB test, CI).
+  - Vitest 33 tests; backend 118 + DB tests in CI.
+  - **Still open:** "≥ 4 weeks of live evaluated forecasts" can only be true after the
+    Mon 4 Jan weekly run (1-week forecasts made from weeks 23 Nov – 14 Dec). Re-check then.
+- **Next:** Phase 8 (Telegram alerts).
 
 ## Decisions
 - **Price source is data.gov.in, not CEDA.** CEDA only has monthly data. Resource

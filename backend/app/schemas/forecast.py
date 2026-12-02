@@ -99,6 +99,13 @@ class BacktestSummary(BaseModel):
     models: dict[str, Scores]  # published model and the two baselines
 
 
+class LiveSummary(BaseModel):
+    weeks: int  # distinct forecast weeks with at least one scored forecast
+    first_week: date | None  # earliest made_on_week scored
+    last_week: date | None
+    models: dict[str, Scores]  # published model and the two baselines, on the same forecasts
+
+
 class AccuracyPoint(BaseModel):
     source: Literal["live", "backtest"]
     market: str
@@ -115,6 +122,7 @@ class AccuracyResponse(BaseModel):
     horizon: int
     market: str | None
     unit: str
-    live: Scores  # published forecasts scored so far
+    model: str  # key of the published model in live.models and backtest.models
+    live: LiveSummary  # published forecasts scored so far
     backtest: BacktestSummary | None
     points: list[AccuracyPoint]  # only when a market is given, oldest first

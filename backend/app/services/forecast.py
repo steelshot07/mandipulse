@@ -1,5 +1,6 @@
 """Queries and ranking for /forecast, /forecast/best-mandi and /accuracy."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -9,7 +10,13 @@ from sqlalchemy.orm import Session
 
 from app.core.markets import MARKET_COORDS
 from app.core.transport import MAX_DISTANCE_KM, District, road_km
-from app.schemas.forecast import AccuracyPoint, BacktestSummary, MandiOption, Scores
+from app.schemas.forecast import (
+    AccuracyPoint,
+    BacktestSummary,
+    LiveSummary,
+    MandiOption,
+    Scores,
+)
 from app.services.catalog import MARKET_BY_SLUG
 
 BACKTEST_WEEKS = 52
@@ -50,14 +57,25 @@ SELECT m.slug, f.made_on_week, f.target_week, f.horizon, f.current_price::float,
  ORDER BY m.slug, f.horizon
 """
 
+# Live scores for the published model and both baselines on the same scored forecasts.
+# MASE uses only rows that have a seasonal-naive price (MAE / seasonal-naive MAE).
 _LIVE = """
-SELECT count(*),
-       avg(a.abs_pct_error),
-       avg(abs(f.p50 - a.actual_price)),
-       avg(abs(a.naive_price - a.actual_price)),
-       avg(abs(f.p50 - a.actual_price)) FILTER (WHERE a.seasonal_naive_price IS NOT NULL),
-       avg(abs(a.seasonal_naive_price - a.actual_price)),
-       avg((a.actual_price BETWEEN f.p10 AND f.p90)::int)
+SELECT count(*) AS n,
+       count(DISTINCT f.made_on_week) AS weeks,
+       min(f.made_on_week) AS first_week,
+       max(f.made_on_week) AS last_week,
+       avg(a.abs_pct_error) AS model_mape,
+       avg(abs(a.naive_price - a.actual_price) / a.actual_price) AS naive_mape,
+       avg(abs(a.seasonal_naive_price - a.actual_price) / a.actual_price) AS snaive_mape,
+       count(a.seasonal_naive_price) AS n_sn,
+       avg(abs(f.p50 - a.actual_price)) AS model_mae,
+       avg(abs(a.naive_price - a.actual_price)) AS naive_mae,
+       avg(abs(f.p50 - a.actual_price))
+           FILTER (WHERE a.seasonal_naive_price IS NOT NULL) AS model_mae_sn,
+       avg(abs(a.naive_price - a.actual_price))
+           FILTER (WHERE a.seasonal_naive_price IS NOT NULL) AS naive_mae_sn,
+       avg(abs(a.seasonal_naive_price - a.actual_price)) AS snaive_mae,
+       avg((a.actual_price BETWEEN f.p10 AND f.p90)::int) AS coverage
   FROM forecast_accuracy a
   JOIN forecasts f ON f.id = a.forecast_id
   JOIN commodities c ON c.id = f.commodity_id AND c.slug = :commodity
@@ -91,21 +109,49 @@ SELECT 'backtest', b.origin_week, b.target_week, b.p10::float, b.p50::float, b.p
 """
 
 
-def live_scores(row: tuple[Any, ...] | None) -> Scores:
-    """Scores from the _LIVE aggregate row; ratios are None when undefined."""
-    if row is None or not row[0]:
-        return Scores(n=0, mape=None, mase=None, rel_mae_naive=None, coverage=None)
-    n, mape, mae, naive_mae, mae_sn_rows, snaive_mae, coverage = row
+def _ratio(a: Any, b: Any) -> float | None:
+    return None if a is None or not b else round(float(a) / float(b), 4)
 
-    def ratio(a: Any, b: Any) -> float | None:
-        return None if a is None or not b else round(float(a) / float(b), 4)
 
-    return Scores(
-        n=int(n),
-        mape=round(float(mape), 4),
-        mase=ratio(mae_sn_rows, snaive_mae),
-        rel_mae_naive=ratio(mae, naive_mae),
-        coverage=round(float(coverage), 4),
+def _round(x: Any) -> float | None:
+    return None if x is None else round(float(x), 4)
+
+
+def live_summary(row: Mapping[Any, Any] | None, model: str = PUBLISHED_MODEL) -> LiveSummary:
+    """Scores from the _LIVE aggregate row; a ratio is None when it is undefined."""
+    if row is None or not row["n"]:
+        return LiveSummary(weeks=0, first_week=None, last_week=None, models={})
+    n, n_sn = int(row["n"]), int(row["n_sn"] or 0)
+    snaive_mae = row["snaive_mae"]
+    models = {
+        model: Scores(
+            n=n,
+            mape=_round(row["model_mape"]),
+            mase=_ratio(row["model_mae_sn"], snaive_mae),
+            rel_mae_naive=_ratio(row["model_mae"], row["naive_mae"]),
+            coverage=_round(row["coverage"]),
+        ),
+        "naive": Scores(
+            n=n,
+            mape=_round(row["naive_mape"]),
+            mase=_ratio(row["naive_mae_sn"], snaive_mae),
+            rel_mae_naive=1.0 if row["naive_mae"] else None,
+            coverage=None,  # a point forecast has no band
+        ),
+    }
+    if n_sn:
+        models["seasonal_naive"] = Scores(
+            n=n_sn,
+            mape=_round(row["snaive_mape"]),
+            mase=1.0 if snaive_mae else None,
+            rel_mae_naive=_ratio(snaive_mae, row["naive_mae_sn"]),
+            coverage=None,
+        )
+    return LiveSummary(
+        weeks=int(row["weeks"]),
+        first_week=row["first_week"],
+        last_week=row["last_week"],
+        models=models,
     )
 
 
@@ -174,9 +220,10 @@ class ForecastService:
         rows = self._db().execute(text(_LATEST.format(extra=extra)), params)
         return [ForecastRow(*r) for r in rows]
 
-    def live_scores(self, commodity: str, horizon: int, market: str | None) -> Scores:
+    def live(self, commodity: str, horizon: int, market: str | None) -> LiveSummary:
         params = {"commodity": commodity, "horizon": horizon, "market": market}
-        return live_scores(self._db().execute(text(_LIVE), params).first())
+        row = self._db().execute(text(_LIVE), params).mappings().first()
+        return live_summary(row)
 
     def backtest(self, commodity: str, horizon: int) -> tuple[BacktestSummary | None, int | None]:
         """Latest backtest scores for the published model and the baselines, and its run id."""

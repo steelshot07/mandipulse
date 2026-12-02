@@ -32,7 +32,10 @@ Scheduled jobs:
 | `ingest_rainfall` | Weekly Mon 06:00 | Re-read last 21 days of IMD real-time rainfall per mandi (GitHub Actions, `rainfall.yml`) |
 | `weekly_forecast` | Weekly Mon 07:00 | Retrain LightGBM + ETS, write the week's forecasts (insert-only), then score matured forecasts (GitHub Actions, `weekly.yml` → `pipeline.run_weekly`) |
 | `backtest` | Monthly, 2nd 02:00 | Two-window walk-forward backtest; its latest points feed the weekly band calibration (`backtest.yml`) |
+| `watchdog` | Daily 09:00 | Read-only health check; the run fails (GitHub emails the owner) if a job missed its window (daily ingestion: 30 h; weekly jobs: 8 days), its latest run failed or is stuck, or a series is stale (`watchdog.yml` → `ingestion.watchdog`) |
 | `send_alerts` | Weekly Mon 08:00 | Telegram digests + threshold alerts |
+
+Failure alerts: GitHub emails the owner when a scheduled workflow fails; a CloudWatch alarm emails (SNS) when the ingestion Lambda errors; the daily watchdog catches a job that silently stopped running.
 
 Jobs call Python entry points directly; they don't go through the API. `ingest_daily` runs as an **AWS Lambda in ap-south-1 (Mumbai)** triggered by EventBridge Scheduler, because data.gov.in only accepts Indian IPs (docs/Challenges.md #1). Infra: `infra/aws/ingest-stack.yaml`; code deploys from GitHub Actions via OIDC after CI passes. Jobs that don't call data.gov.in run on GitHub Actions cron (free).
 
@@ -130,7 +133,8 @@ GET  /forecast/best-mandi?commodity=onion&district=nashik&horizon=1&cost_per_km=
 GET  /analytics/volatility?commodity=onion
 GET  /analytics/seasonality?commodity=onion&market=lasalgaon
 GET  /analytics/rainfall-impact?commodity=onion&market=lasalgaon
-GET  /accuracy?commodity=onion&horizon=1&market=lasalgaon
+GET  /accuracy?commodity=onion&horizon=1&market=lasalgaon   # live + backtest scores for the
+     # published model and both baselines; live date range and week count; points only with a market
 GET  /status/ingestion
 GET  /export/weekly.csv?commodity=onion&market=lasalgaon
 ```
@@ -178,13 +182,13 @@ mandipulse/
 ├── notebooks/               # EDA only (eda.py, `# %%` cells); never imported by app code
 ├── frontend/
 │   ├── src/
-│   │   ├── pages/           # Home, Explorer, Forecast, Analytics, Status, More (Accuracy: Phase 7)
+│   │   ├── pages/           # Home, Explorer, Forecast, Analytics, Accuracy, Status, More
 │   │   ├── components/      # Layout, ui (cards, states, badges), forecast, charts (lazy Recharts)
 │   │   ├── api/             # types.ts (mirrors Pydantic), client.ts (fetch + ApiError), queries.ts
 │   │   └── lib/             # format.ts (₹, %, dates), series.ts (chart data), selection.ts (URL)
 │   ├── vercel.json          # SPA rewrite: every path -> index.html
 │   └── package.json
-├── .github/workflows/       # ci.yml, deploy-ingest.yml, rainfall.yml, weekly.yml, backtest.yml
+├── .github/workflows/       # ci.yml, deploy-ingest.yml, rainfall.yml, weekly.yml, backtest.yml, watchdog.yml
 ├── .env.example
 └── README.md
 ```

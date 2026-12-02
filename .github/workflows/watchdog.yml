@@ -1,0 +1,40 @@
+name: Watchdog
+
+# Daily health check: fails (so GitHub emails the repo owner) when a scheduled job missed its
+# window, its latest run failed or got stuck, or a series has had no price for over 7 days.
+# Catches a daily ingestion that silently stopped, which the Lambda error alarm can't see.
+# Read-only; needs repo secret DATABASE_URL. See backend/ingestion/watchdog.py.
+on:
+  schedule:
+    - cron: "30 3 * * *" # 03:30 UTC = 09:00 IST, 13 h after the 20:00 IST ingestion
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watchdog
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      ENV: production
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      LOG_LEVEL: INFO
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install
+        run: pip install .
+      - name: Check jobs and data freshness
+        run: python -m ingestion.watchdog

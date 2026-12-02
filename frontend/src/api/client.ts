@@ -1,6 +1,7 @@
 // Typed client for the MandiPulse API. Every request goes through here (Rules.md §3).
 
 import type {
+  AccuracyResponse,
   ApiErrorBody,
   BestMandiResponse,
   Commodity,
@@ -105,6 +106,8 @@ export const api = {
     p: { commodity: string; district: string; horizon: number; cost_per_km?: number },
     o?: Opts,
   ) => getJson<BestMandiResponse>('/forecast/best-mandi', p, o),
+  accuracy: (p: { commodity: string; horizon: number; market?: string }, o?: Opts) =>
+    getJson<AccuracyResponse>('/accuracy', p, o),
   volatility: (p: { commodity: string }, o?: Opts) =>
     getJson<VolatilityResponse>('/analytics/volatility', p, o),
   seasonality: (p: { commodity: string; market: string }, o?: Opts) =>

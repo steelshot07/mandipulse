@@ -190,3 +190,48 @@ export interface IngestionStatus {
 export interface ApiErrorBody {
   error: { code: string; message: string }
 }
+
+/** Scores for one model on one commodity and horizon; null when undefined (e.g. no rows). */
+export interface Scores {
+  n: number
+  mape: number | null // mean absolute % error, as a fraction
+  mase: number | null // MAE / "same week last year" MAE; below 1 beats that baseline
+  rel_mae_naive: number | null // MAE / "same as last week" MAE
+  coverage: number | null // share of actuals inside P10–P90 (forecast models only)
+}
+
+export interface LiveSummary {
+  weeks: number
+  first_week: IsoDate | null
+  last_week: IsoDate | null
+  models: Record<string, Scores>
+}
+
+export interface BacktestSummary {
+  run_id: number
+  window_end_week: IsoDate
+  weeks: number
+  models: Record<string, Scores>
+}
+
+export interface AccuracyPoint {
+  source: 'live' | 'backtest'
+  market: string
+  made_on_week: IsoDate
+  target_week: IsoDate
+  p10: number | null
+  p50: number
+  p90: number | null
+  actual: number
+}
+
+export interface AccuracyResponse {
+  commodity: string
+  horizon: number
+  market: string | null
+  unit: string
+  model: string // key of the published model in live.models / backtest.models
+  live: LiveSummary
+  backtest: BacktestSummary | null
+  points: AccuracyPoint[]
+}
