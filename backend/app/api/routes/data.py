@@ -7,13 +7,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from app.core.time import today_ist
+from app.core.transport import DISTRICTS
 from app.db.session import get_session
 from app.schemas.analytics import (
     RainfallImpactResponse,
     SeasonalityResponse,
     VolatilityResponse,
 )
-from app.schemas.meta import CommodityOut, MarketOut
+from app.schemas.meta import CommodityOut, DistrictOut, MarketOut
 from app.schemas.prices import PriceSeries
 from app.services.analytics import (
     PRICE_MEASURE,
@@ -61,6 +62,16 @@ def list_commodities(response: Response) -> list[CommodityOut]:
             market_count=sum(c.slug in m.commodities for m in MARKET_BY_SLUG.values()),
         )
         for c in COMMODITY_BY_SLUG.values()
+    ]
+
+
+@router.get("/meta/districts", response_model=list[DistrictOut], tags=["meta"])
+def list_districts(response: Response) -> list[DistrictOut]:
+    """Starting districts for /forecast/best-mandi, with headquarters coordinates."""
+    response.headers["Cache-Control"] = CACHE_LONG
+    return [
+        DistrictOut(slug=d.slug, name=d.name, state=d.state, lat=d.lat, lon=d.lon)
+        for d in sorted(DISTRICTS.values(), key=lambda d: d.name)
     ]
 
 

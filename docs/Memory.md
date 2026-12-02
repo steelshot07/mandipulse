@@ -56,7 +56,24 @@ Running log of decisions, gotchas and project state. Update at the end of every 
   - Verified: GitHub `Weekly forecast` run 46412718015 wrote 68 forecasts (17 series × 4
     horizons, made on 2026-11-23) in 23 s. A second run added 0 rows (ingestion_runs 18, 19).
   - First scores land Mon 7 Dec (target week 23 Nov settles after one week).
-- **Next:** Phase 6 (frontend dashboard).
+- **Phase 6 (frontend dashboard) — done 2026-12-02.**
+  - Pages: Home (overview), Explorer (compare up to 4 mandis, weekly/daily, ledger), Forecast
+    (week table, chart + "same week last year" toggle, drivers per week, best mandi with
+    district/horizon/cost controls), Analytics (heatmap, rain-lag chart, findings, volatility),
+    Status, More (mobile tab), 404. Accuracy page is Phase 7.
+  - Backend: added `GET /meta/districts` for the best-mandi picker.
+  - Recharts loads lazily (charts chunk ~131 KB gz); main bundle ~97 KB gz.
+  - Dark mode follows the device (`prefers-color-scheme`); tokens are CSS variables in
+    `src/index.css`, exposed to Tailwind via `@theme inline`.
+  - Vitest: 27 tests (formatters, API client, chart data shaping, URL selection).
+  - Lighthouse mobile (production build + local API): Home 85 twice, Forecast 95,
+    accessibility 100, CLS ~0. Home LCP (3.8 s) is held back by ~0.8 s per API call from the
+    local API to Supabase; re-measure once deployed (Phase 9).
+  - Fixes from Lighthouse: reserved card heights on Home (CLS 0.505 -> 0) and a static header
+    in `index.html` that React replaces.
+  - The outlook sentence takes its direction from the API's `signal`, not the rounded % (a
+    -10.0% that is "falling" by the exact numbers read "stay about the same").
+- **Next:** Phase 7 (Accuracy page + monitoring). First live scores land Mon 7 Dec.
 
 ## Decisions
 - **Price source is data.gov.in, not CEDA.** CEDA only has monthly data. Resource
@@ -92,6 +109,12 @@ Running log of decisions, gotchas and project state. Update at the end of every 
 - **Best-mandi transport:** ₹0.40/quintal/km default, user-adjustable 0–5, straight line × 1.3,
   ≤ 400 km (user, 2026-11-30). District HQ coordinates in `app/core/transport.py`.
 - **Monthly backtest refreshes calibration** instead of a weekly backtest (user, 2026-11-30).
+- **Frontend packages approved 2026-12-01:** recharts, @tanstack/react-query, react-router
+  (user chose it over a hand-made router), @fontsource-variable/inter and
+  @fontsource-variable/plus-jakarta-sans (self-hosted fonts).
+- **Routing:** pages are paths (`/forecast`, `/explore`, ...); commodity and market are always
+  query params (`?commodity=onion&market=lasalgaon`), never path segments. `frontend/vercel.json`
+  rewrites every path to `index.html` so refreshing a deep link doesn't 404.
 - **Don't tune on the backtest window.** Any tuning or calibration uses earlier weeks, so the
   reported backtest stays honest.
 - **Daily job re-reads 10 days, not 1.** Mandis report late. Re-reading costs one API page
@@ -153,6 +176,10 @@ Running log of decisions, gotchas and project state. Update at the end of every 
 - **`select(Model)` on a Core `Connection` returns column rows, not ORM objects**, so
   `.scalars()` gives the first column (the id). Select the columns explicitly, or use a
   `Session`.
+- Run the stack locally with `.claude/launch.json` (`api` = uvicorn from `backend/` so `.env`
+  loads; `web` = Vite on 5173, proxying `/api` to 8000).
+- Bash heredocs with JSX/TS content sometimes fail to parse here ("unexpected EOF"); write
+  those files with the editor tools instead.
 - On Windows, statsforecast `n_jobs > 1` can't spawn workers from a stdin script. Forecasting
   uses `n_jobs=1` (one cutoff, seconds).
 - IMD: yearly final netCDF via POST `RF25=<year>` (empty body = not published); real-time

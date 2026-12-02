@@ -101,6 +101,12 @@ def test_meta_markets_filtered(client: TestClient) -> None:
     assert all(m["lat"] and m["lon"] for m in body)
 
 
+def test_meta_districts(client: TestClient) -> None:
+    body = client.get("/meta/districts").json()
+    assert {"nashik", "agra", "kolkata"} <= {d["slug"] for d in body}
+    assert all(-90 <= d["lat"] <= 90 and d["name"] for d in body)
+
+
 def test_meta_markets_unknown_commodity(client: TestClient) -> None:
     resp = client.get("/meta/markets", params={"commodity": "garlic"})
     assert resp.status_code == 404 and resp.json()["error"]["code"] == "not_found"

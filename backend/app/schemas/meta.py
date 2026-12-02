@@ -18,3 +18,13 @@ class MarketOut(BaseModel):
     lat: float
     lon: float
     commodities: list[str]
+
+
+class DistrictOut(BaseModel):
+    """A district the best-mandi suggestion can start from (headquarters coordinates)."""
+
+    slug: str
+    name: str
+    state: str
+    lat: float
+    lon: float

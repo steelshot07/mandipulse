@@ -89,16 +89,16 @@ Build one phase at a time. Each phase ends with acceptance checks that must pass
 
 ---
 
-## Phase 6 — Frontend dashboard (6–8 days)
+## Phase 6 — Frontend dashboard (6–8 days) ✅ done 2026-12-02
 **Build** (following `Design.md`)
 - Pages: Home (overview cards), Explorer (price charts, compare), Forecast, Analytics, Status.
 - Loading / empty / error / stale states on every view.
 - Mobile-first layout.
 
 **Done when**
-- All pages work on a 375 px wide screen.
-- Lighthouse performance ≥ 85 on mobile.
-- No `any` types; Vitest covers formatters and API client.
+- All pages work on a 375 px wide screen. ✅ 7 pages × 3 commodities: no sideways scroll, no errors.
+- Lighthouse performance ≥ 85 on mobile. ✅ Home 85 (twice), Forecast 95, on the production build with the local API; accessibility 100. Re-check on the deployed site (Phase 9).
+- No `any` types; Vitest covers formatters and API client. ✅ 27 tests.
 
 ---
 

@@ -53,6 +53,8 @@ Jobs call Python entry points directly; they don't go through the API. `ingest_d
 | Frontend | React + Vite + TypeScript + Tailwind | Fast, typed |
 | Charts | Recharts | Simple React charts |
 | Data fetching | TanStack Query | Caching, loading states |
+| Routing | React Router 7 (paths only; commodity + market live in query params) | Shareable URLs, back button. Vercel rewrites every path to `index.html` (`frontend/vercel.json`) so deep links and refreshes work |
+| Fonts | Self-hosted via `@fontsource-variable/inter` and `@fontsource-variable/plus-jakarta-sans` | No third-party font requests; works with a strict CSP |
 | Hosting | Render (API), Vercel (frontend) | Free tiers |
 | Testing | pytest, Vitest | Backend + frontend |
 | Lint/format | ruff, black, mypy; ESLint, Prettier | Consistent code |
@@ -121,6 +123,7 @@ Views (created in Alembic migration `0002`, so they're versioned with the schema
 GET  /health
 GET  /meta/commodities
 GET  /meta/markets?commodity=onion
+GET  /meta/districts                      # best-mandi starting points (app/core/transport.py)
 GET  /prices?commodity=onion&market=lasalgaon&freq=weekly&from=2024-01-01
 GET  /forecast?commodity=onion&market=lasalgaon
 GET  /forecast/best-mandi?commodity=onion&district=nashik&horizon=1&cost_per_km=0.4
@@ -175,13 +178,13 @@ mandipulse/
 ├── notebooks/               # EDA only (eda.py, `# %%` cells); never imported by app code
 ├── frontend/
 │   ├── src/
-│   │   ├── pages/           # Home, Explorer, Forecast, Analytics, Accuracy, Status
-│   │   ├── components/      # charts/, ui/
-│   │   ├── api/             # typed API client
-│   │   ├── hooks/
-│   │   └── lib/             # formatters (₹, dates)
+│   │   ├── pages/           # Home, Explorer, Forecast, Analytics, Status, More (Accuracy: Phase 7)
+│   │   ├── components/      # Layout, ui (cards, states, badges), forecast, charts (lazy Recharts)
+│   │   ├── api/             # types.ts (mirrors Pydantic), client.ts (fetch + ApiError), queries.ts
+│   │   └── lib/             # format.ts (₹, %, dates), series.ts (chart data), selection.ts (URL)
+│   ├── vercel.json          # SPA rewrite: every path -> index.html
 │   └── package.json
-├── .github/workflows/       # ci.yml, ingest.yml, weekly.yml
+├── .github/workflows/       # ci.yml, deploy-ingest.yml, rainfall.yml, weekly.yml, backtest.yml
 ├── .env.example
 └── README.md
 ```
@@ -223,3 +226,4 @@ Verified by probing on 2026-11-26.
 - All config via environment variables loaded in `core/config.py` (pydantic-settings).
 - `.env.example` lists: `DATABASE_URL`, `DATAGOV_API_KEY`, `TELEGRAM_BOT_TOKEN`, `ALLOWED_ORIGINS`, `ENV`.
 - Secrets live in GitHub Actions secrets / Render / Vercel env settings, never in the repo.
+- Frontend: `VITE_API_URL` = the public API base URL (not a secret; everything in the bundle is public). In development Vite proxies `/api` to `localhost:8000`. `.claude/launch.json` starts both (`api`, `web`).

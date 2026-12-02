@@ -1,1 +1,125 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/plus-jakarta-sans';
+
+/* Design.md §2 tokens. Light by default; dark follows the device setting. */
+:root {
+  --mp-bg: #fafaf7;
+  --mp-surface: #ffffff;
+  --mp-border: #e5e5e0;
+  --mp-text: #1a1c1a;
+  --mp-text-muted: #5f635e;
+  --mp-primary: #2f6b4f;
+  --mp-primary-soft: #e4efe8;
+  --mp-series-actual: #2f6b4f;
+  --mp-series-forecast: #3b6ea8;
+  --mp-band: rgb(59 110 168 / 0.15);
+  --mp-baseline: #9a9a93;
+  --mp-signal-rising: #b26b00;
+  --mp-signal-falling: #5b5fa8;
+  --mp-signal-stable: #5f635e;
+  --mp-warning: #b26b00;
+  --mp-error: #b3261e;
+  --mp-compare-1: #2f6b4f;
+  --mp-compare-2: #3b6ea8;
+  --mp-compare-3: #b26b00;
+  --mp-compare-4: #8e4e8c;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mp-bg: #121412;
+    --mp-surface: #1c1f1c;
+    --mp-border: #2e322e;
+    --mp-text: #ecedea;
+    --mp-text-muted: #a3a8a2;
+    --mp-primary: #5fae86;
+    --mp-primary-soft: #23382c;
+    --mp-series-actual: #5fae86;
+    --mp-series-forecast: #7aa7db;
+    --mp-band: rgb(122 167 219 / 0.2);
+    --mp-baseline: #7c807b;
+    --mp-signal-rising: #e0a040;
+    --mp-signal-falling: #9a9ee0;
+    --mp-signal-stable: #a3a8a2;
+    --mp-warning: #e0a040;
+    --mp-error: #f2b8b5;
+    --mp-compare-1: #5fae86;
+    --mp-compare-2: #7aa7db;
+    --mp-compare-3: #e0a040;
+    --mp-compare-4: #c99ac7;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --font-sans: 'Inter Variable', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --font-heading:
+    'Plus Jakarta Sans Variable', 'DM Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --color-bg: var(--mp-bg);
+  --color-surface: var(--mp-surface);
+  --color-line: var(--mp-border);
+  --color-ink: var(--mp-text);
+  --color-muted: var(--mp-text-muted);
+  --color-primary: var(--mp-primary);
+  --color-primary-soft: var(--mp-primary-soft);
+  --color-forecast: var(--mp-series-forecast);
+  --color-rising: var(--mp-signal-rising);
+  --color-falling: var(--mp-signal-falling);
+  --color-stable: var(--mp-signal-stable);
+  --color-warning: var(--mp-warning);
+  --color-error: var(--mp-error);
+}
+
+@layer base {
+  html {
+    background: var(--mp-bg);
+    color: var(--mp-text);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 22px;
+    -webkit-text-size-adjust: 100%;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+  }
+  h1 {
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 600;
+  }
+  h2 {
+    font-size: 18px;
+    line-height: 26px;
+    font-weight: 600;
+  }
+  :focus-visible {
+    outline: 2px solid var(--mp-primary);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  /* Prices, dates and table numbers (Design.md §3). */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .label {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+    color: var(--mp-text-muted);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
