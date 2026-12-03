@@ -99,8 +99,13 @@ Running log of decisions, gotchas and project state. Update at the end of every 
   - README "Deploy" section: Render Blueprint → Vercel (root `frontend`, `VITE_API_URL`) →
     set `ALLOWED_ORIGINS`. Optional UptimeRobot ping on Render `/health` every 10 min
     (user's plan; one always-on service uses ~744 of Render's ~750 free hours a month).
-  - Not deployed yet: the user creates the Render and Vercel projects and enters secrets.
-- **Next:** deploy (user), then Phase 8 (Telegram alerts).
+  - **Deployed 2026-12-04.** Site https://mandipulse-nine.vercel.app (Vercel, root
+    `frontend`, `VITE_API_URL` set); API https://mandipulse-api.onrender.com (Render Blueprint,
+    Singapore; Supabase is in Tokyo `ap-northeast-1`, Render has no Tokyo region).
+    `ALLOWED_ORIGINS` = the Vercel URL. Checked: CORS header present, deep links return 200,
+    all pages load at 375 px with live data and no console errors; API calls ~0.5 s.
+- **Next:** Phase 8 (Telegram alerts). Phase 9 leftovers: Lighthouse on the live site, README
+  screenshots/diagram, resume numbers after 4 live weeks (Mon 4 Jan).
 
 ## Decisions
 - **Price source is data.gov.in, not CEDA.** CEDA only has monthly data. Resource

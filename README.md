@@ -2,6 +2,8 @@
 
 Live mandi price intelligence and short-term (1–4 week) price forecasting for onion, tomato and potato in Indian mandis.
 
+**Live:** https://mandipulse-nine.vercel.app · API: https://mandipulse-api.onrender.com (free tier: the first request after a quiet spell can take ~50 s)
+
 > Work in progress. See `docs/` for the PRD, architecture, phases and design.
 
 ## Local setup
