@@ -35,6 +35,6 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - name: Install
-        run: pip install .
+        run: pip install ".[pipeline]"
       - name: Forecast and evaluate
         run: python -m pipeline.run_weekly

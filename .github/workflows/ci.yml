@@ -35,7 +35,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - name: Install
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev,pipeline]"
       - name: Ruff
         run: ruff check .
       - name: Black

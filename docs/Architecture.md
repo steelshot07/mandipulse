@@ -58,7 +58,7 @@ Jobs call Python entry points directly; they don't go through the API. `ingest_d
 | Data fetching | TanStack Query | Caching, loading states |
 | Routing | React Router 7 (paths only; commodity + market live in query params) | Shareable URLs, back button. Vercel rewrites every path to `index.html` (`frontend/vercel.json`) so deep links and refreshes work |
 | Fonts | Self-hosted via `@fontsource-variable/inter` and `@fontsource-variable/plus-jakarta-sans` | No third-party font requests; works with a strict CSP |
-| Hosting | Render (API), Vercel (frontend) | Free tiers |
+| Hosting | Render (API, `render.yaml`), Vercel (frontend, root `frontend`) | Free tiers. The API installs only core deps; forecasting libs are the `pipeline` extra used by the GitHub jobs |
 | Testing | pytest, Vitest | Backend + frontend |
 | Lint/format | ruff, black, mypy; ESLint, Prettier | Consistent code |
 

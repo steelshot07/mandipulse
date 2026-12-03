@@ -35,7 +35,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - name: Install
-        run: pip install .
+        run: pip install ".[pipeline]"
       - name: Backtest
         run: python -m pipeline.backtest --workers 4 --report backtest.md
       - name: Keep the report

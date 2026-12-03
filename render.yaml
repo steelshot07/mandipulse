@@ -1,0 +1,33 @@
+# Render Blueprint for the public API (docs/Phases.md, Phase 9).
+# Secrets are NOT stored here: Render asks for every `sync: false` value when the Blueprint is
+# first applied, and they live only in Render's dashboard.
+services:
+  - type: web
+    name: mandipulse-api
+    runtime: python
+    plan: free
+    # Closest Render region to India. If your Supabase project is in another region, pick
+    # the Render region nearest to it instead: every API call queries the database.
+    region: singapore
+    rootDir: backend
+    # Core dependencies only: the API never imports pandas / LightGBM / statsforecast.
+    buildCommand: pip install .
+    # --proxy-headers + --forwarded-allow-ips: requests reach the app through Render's proxy,
+    # so without these every visitor would share one IP and one rate-limit budget.
+    # Trusting all forwarders is safe here only because Render's proxy is the sole way in.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: ENV
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "120"
+      - key: DATABASE_URL # Supabase session pooler URL (same as the GitHub secret)
+        sync: false
+      - key: ALLOWED_ORIGINS # the Vercel URL, e.g. https://mandipulse.vercel.app (no trailing /)
+        sync: false

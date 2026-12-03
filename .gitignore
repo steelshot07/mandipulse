@@ -29,3 +29,6 @@ Thumbs.db
 # Logs / local overrides
 *.log
 *.local
+
+# pip build artefacts
+build/

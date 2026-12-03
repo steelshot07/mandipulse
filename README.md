@@ -12,7 +12,7 @@ Live mandi price intelligence and short-term (1–4 week) price forecasting for 
 cd backend
 py -3.11 -m venv .venv            # or: python3.11 -m venv .venv
 .venv/Scripts/activate            # macOS/Linux: source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,pipeline]"   # API-only: pip install .
 cp ../.env.example .env           # then fill in DATABASE_URL
 uvicorn app.main:app --reload
 ```
@@ -43,3 +43,38 @@ cd frontend
 npm install
 npm run dev
 ```
+
+## Deploy
+
+The scheduled jobs already run in production (AWS Lambda for daily prices; GitHub Actions for
+rainfall, the weekly forecast, the monthly backtest and the daily watchdog). The website and
+API deploy separately:
+
+**1. API on Render** (`render.yaml`, free plan)
+1. Render → **New → Blueprint** → pick this repo. It reads `render.yaml`.
+2. When asked, enter `DATABASE_URL` (the Supabase session-pooler URL) and, for now,
+   `ALLOWED_ORIGINS=http://localhost:5173`. Pick the Render region nearest your Supabase
+   project (the file defaults to Singapore).
+3. Wait for the deploy, then open `https://<service>.onrender.com/health` →
+   `{"status":"ok","db":"ok"}`.
+
+The start command passes `--proxy-headers --forwarded-allow-ips="*"` so the rate limit sees each
+visitor's real IP behind Render's proxy. Keep those flags if you change the command.
+
+**2. Website on Vercel**
+1. Vercel → **Add New → Project** → this repo. Set **Root Directory** to `frontend`
+   (framework: Vite; build and output settings are detected).
+2. Add the environment variable `VITE_API_URL=https://<service>.onrender.com` (no trailing
+   slash). It is a public URL, not a secret.
+3. Deploy. `frontend/vercel.json` sends every path to `index.html`, so links like `/accuracy`
+   survive a refresh.
+
+**3. Connect them**
+- In Render, set `ALLOWED_ORIGINS` to the Vercel URL, e.g. `https://mandipulse.vercel.app`
+  (comma-separate several; no trailing slash; `*` is refused in production). Render redeploys.
+- Optional: an UptimeRobot HTTP monitor on the **Render** `/health` URL every 10 minutes keeps
+  the free instance awake (it sleeps after 15 idle minutes) and alerts you if the API or
+  database goes down.
+
+**4. Check:** open the Vercel URL on a phone on mobile data; Overview, Forecast and Accuracy
+should load with no errors.

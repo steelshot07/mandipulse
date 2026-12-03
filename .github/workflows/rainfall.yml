@@ -39,7 +39,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - name: Install
-        run: pip install .
+        run: pip install ".[pipeline]"
       - name: Ingest rainfall
         env:
           DAYS: ${{ github.event.inputs.days || '21' }}

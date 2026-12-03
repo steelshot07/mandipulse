@@ -16,14 +16,18 @@ dependencies = [
     "alembic>=1.13",
     "psycopg[binary]>=3.2",
     "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+# Forecasting and rainfall jobs only (GitHub Actions). The API and the ingestion Lambda don't
+# import these, so the API's Render build installs just the core list above.
+pipeline = [
     "numpy>=2.0",
     "scipy>=1.13",
     "pandas>=2.2",
     "lightgbm>=4.3",
     "statsforecast>=1.7",
 ]
-
-[project.optional-dependencies]
 dev = [
     "pytest>=8.2",
     "ruff>=0.5",

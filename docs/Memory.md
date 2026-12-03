@@ -89,7 +89,18 @@ Running log of decisions, gotchas and project state. Update at the end of every 
   - Vitest 33 tests; backend 118 + DB tests in CI.
   - **Still open:** "≥ 4 weeks of live evaluated forecasts" can only be true after the
     Mon 4 Jan weekly run (1-week forecasts made from weeks 23 Nov – 14 Dec). Re-check then.
-- **Next:** Phase 8 (Telegram alerts).
+- **Deploy prep — 2026-12-03** (ahead of Phase 9, at the user's request):
+  - Dependencies split: core (API, Lambda, watchdog) vs `.[pipeline]` (numpy, scipy, pandas,
+    LightGBM, statsforecast) for the forecast/rainfall/backtest workflows; CI installs
+    `.[dev,pipeline]`. Core-only install is 86 MB and runs the API (checked in a clean venv).
+  - `render.yaml`: free web service, rootDir backend, `/health` check, uvicorn with
+    `--proxy-headers --forwarded-allow-ips="*"`. Without it every visitor shares the Render
+    proxy's IP and one rate-limit budget (reproduced locally with an untrusted proxy).
+  - README "Deploy" section: Render Blueprint → Vercel (root `frontend`, `VITE_API_URL`) →
+    set `ALLOWED_ORIGINS`. Optional UptimeRobot ping on Render `/health` every 10 min
+    (user's plan; one always-on service uses ~744 of Render's ~750 free hours a month).
+  - Not deployed yet: the user creates the Render and Vercel projects and enters secrets.
+- **Next:** deploy (user), then Phase 8 (Telegram alerts).
 
 ## Decisions
 - **Price source is data.gov.in, not CEDA.** CEDA only has monthly data. Resource
