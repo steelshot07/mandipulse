@@ -37,7 +37,7 @@ jobs:
           python-version: "3.11"
       - name: Build package
         run: bash infra/aws/build_lambda.sh
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ap-south-1
