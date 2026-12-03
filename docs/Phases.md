@@ -97,7 +97,7 @@ Build one phase at a time. Each phase ends with acceptance checks that must pass
 
 **Done when**
 - All pages work on a 375 px wide screen. ✅ 7 pages × 3 commodities: no sideways scroll, no errors.
-- Lighthouse performance ≥ 85 on mobile. ✅ Home 85 (twice), Forecast 95, on the production build with the local API; accessibility 100. Re-check on the deployed site (Phase 9).
+- Lighthouse performance ≥ 85 on mobile. ✅ Home 85 (twice), Forecast 95, on the production build with the local API; accessibility 100. Re-checked on the live site 2026-12-04: Home 91–93, Forecast 91–98, Accuracy 92; accessibility, best practices and SEO 100; CLS ≤ 0.03.
 - No `any` types; Vitest covers formatters and API client. ✅ 27 tests.
 
 ---

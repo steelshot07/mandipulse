@@ -104,7 +104,11 @@ Running log of decisions, gotchas and project state. Update at the end of every 
     Singapore; Supabase is in Tokyo `ap-northeast-1`, Render has no Tokyo region).
     `ALLOWED_ORIGINS` = the Vercel URL. Checked: CORS header present, deep links return 200,
     all pages load at 375 px with live data and no console errors; API calls ~0.5 s.
-- **Next:** Phase 8 (Telegram alerts). Phase 9 leftovers: Lighthouse on the live site, README
+  - **Live Lighthouse (mobile, 2 runs each, 2026-12-04):** Home 91/93, Forecast 98/91,
+    Accuracy 92/92; accessibility, best practices, SEO 100; LCP 2.0–3.2 s, CLS ≤ 0.03.
+    Fixed on the way: Accuracy CLS 0.126 (scorecard ~780 px on a phone, 420 reserved) and
+    SEO 92 (no robots.txt, so the SPA rewrite served index.html there).
+- **Next:** Phase 8 (Telegram alerts). Phase 9 leftovers: README
   screenshots/diagram, resume numbers after 4 live weeks (Mon 4 Jan).
 
 ## Decisions
