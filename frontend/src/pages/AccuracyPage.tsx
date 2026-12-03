@@ -251,8 +251,14 @@ export default function AccuracyPage() {
           How past forecasts compare with what prices actually did, next to two simple baselines.
         </p>
       </div>
-      {prices.data && <Freshness last={prices.data.last_arrival_date} stale={prices.data.stale} />}
-      <div className="min-h-[420px]">
+      {/* Reserved heights (measured: scorecard 779 px at 375 wide, 598 at 768, 562 desktop) so
+          nothing below jumps when the data arrives (Lighthouse CLS). */}
+      <div className="min-h-[18px]">
+        {prices.data && (
+          <Freshness last={prices.data.last_arrival_date} stale={prices.data.stale} />
+        )}
+      </div>
+      <div className="min-h-[760px] sm:min-h-[580px] lg:min-h-[550px]">
         <Scorecard key={sel.commodity} commodity={sel.commodity} />
       </div>
       <Replay commodity={sel.commodity} market={sel.market} marketName={sel.marketName} />
